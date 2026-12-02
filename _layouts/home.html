@@ -1,23 +1,50 @@
 ---
 layout: default
 ---
-<section class="hub">
-    <div class="hub-bg" id="hub-bg" style="background-image: url('{{ '/assets/img/posts/d3pt_pathtraced.png' | relative_url }}');"></div>
-    <div class="hub-bg hub-bg-top" id="hub-bg-top"></div>
-    <div class="hub-video" id="hub-video" aria-hidden="true">
-        <div id="hub-video-frame"></div>
-    </div>
+<main id="main-content">
+    <section class="home-hero" aria-labelledby="home-title">
+        <img class="hero-image" src="{{ '/assets/img/posts/d3pt_pathtraced.png' | relative_url }}" alt="" fetchpriority="high">
+        <div class="hero-content">
+            <p class="eyebrow">Ondrej Vanka / AKNAVJ</p>
+            <h1 id="home-title">Engines, graphics,<br>and the tools between.</h1>
+            <p class="hero-intro">I'm a graphics and engine developer with 15+ years of professional experience. Here I share my personal projects, experiments, and the things I learn along the way.</p>
+            <div class="hero-actions">
+                <a class="button-link" href="{{ '/projects/' | relative_url }}">Explore projects <span aria-hidden="true">&#8594;</span></a>
+                <a class="text-link" href="{{ '/about/' | relative_url }}">More about me</a>
+            </div>
+        </div>
+        <a class="hero-credit" href="{{ '/projects/doom-3-path-tracing/' | relative_url }}">In the background: Doom 3, path-traced <span aria-hidden="true">&#8599;</span></a>
+    </section>
 
-    <header class="hub-top">
-        <a class="hub-brand" href="{{ '/' | relative_url }}">AKNAVJ</a>
-        {% include socials.html class="hub-socials" %}
-    </header>
+    <section class="home-block" aria-labelledby="selected-work">
+        <div class="block-heading">
+            <div>
+                <p class="eyebrow">01 / Selected work</p>
+                <h2 id="selected-work">What I'm building.</h2>
+            </div>
+            <a class="text-link" href="{{ '/projects/' | relative_url }}">All projects <span aria-hidden="true">&#8594;</span></a>
+        </div>
+        {% include project-cards.html %}
+    </section>
 
-    <nav class="hub-nav">
-        {% for s in site.data.sections %}
-        <a href="{{ s.url | relative_url }}" data-bg="{{ s.bg | relative_url }}"{% if s.video %} data-video="{{ s.video }}"{% endif %}>{{ s.title }}</a>
-        {% endfor %}
-    </nav>
+    <section class="home-block" aria-labelledby="recent-writing">
+        <div class="block-heading">
+            <div>
+                <p class="eyebrow">02 / Notes from the workbench</p>
+                <h2 id="recent-writing">Recent writing.</h2>
+            </div>
+            <a class="text-link" href="{{ '/research/' | relative_url }}">All writing <span aria-hidden="true">&#8594;</span></a>
+        </div>
+        {% assign latest_posts = site.posts | slice: 0, 3 %}
+        {% include post-list.html posts=latest_posts %}
+    </section>
 
-    <p class="hub-tagline">{{ site.description }}</p>
-</section>
+    <section class="home-block home-contact" aria-labelledby="get-in-touch">
+        <div>
+            <p class="eyebrow">03 / Say hello</p>
+            <h2 id="get-in-touch">Want to talk graphics?</h2>
+            <p>For questions about the projects, tools, or something you're building.</p>
+        </div>
+        <a class="button-link" href="mailto:{{ site.author.email }}">Get in touch <span aria-hidden="true">&#8594;</span></a>
+    </section>
+</main>

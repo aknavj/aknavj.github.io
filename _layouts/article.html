@@ -3,8 +3,11 @@ layout: default
 ---
 {% assign catlist = page.categories | join: ' ' | split: ' ' %}
 {% assign taglist = page.tags | join: ' ' | split: ' ' %}
+{% assign project = site.data.projects | where: "id", page.project | first %}
+<main id="main-content">
 <article class="article">
-    <a href="{{ '/research/' | relative_url }}" class="article-back">&#8592; Research</a>
+    <a href="{{ '/research/' | relative_url }}" class="article-back">&#8592; All writing</a>
+    {% if project %}<a href="{{ project.url | relative_url }}" class="article-project">{{ project.title }} <span aria-hidden="true">&#8599;</span></a>{% endif %}
 
     <header class="article-head">
         <div class="article-meta">
@@ -12,6 +15,7 @@ layout: default
             <span>{{ page.date | date: "%Y.%m.%d" }}</span>
         </div>
         <h1 class="article-title">{{ page.title }}</h1>
+        {% if page.description %}<p class="article-summary">{{ page.description }}</p>{% endif %}
         {% if taglist.size > 0 %}
         <div class="article-tags">
             {% for tag in taglist %}<span class="tag-chip">{{ tag }}</span>{% endfor %}
@@ -19,11 +23,24 @@ layout: default
         {% endif %}
     </header>
 
-    <div class="prose">
+    {% if page.project %}
+    <details class="article-toc" id="article-toc" hidden>
+        <summary>On this page</summary>
+        <nav aria-label="Article contents"><ol></ol></nav>
+    </details>
+    {% endif %}
+
+    <div class="prose" id="article-body">
         {{ content }}
     </div>
 
-    <nav class="article-nav">
+    {% if project %}
+    <nav class="project-reading" aria-label="Project reading order">
+        <h2>More from this project</h2>
+        {% include project-articles.html project=page.project %}
+    </nav>
+    {% else %}
+    <nav class="article-nav" aria-label="Other articles">
         {% if page.previous %}
         <a href="{{ page.previous.url | relative_url }}" class="prev-link">
             <span class="dir">&#8592; Previous</span>
@@ -37,4 +54,6 @@ layout: default
         </a>
         {% else %}<span></span>{% endif %}
     </nav>
+    {% endif %}
 </article>
+</main>

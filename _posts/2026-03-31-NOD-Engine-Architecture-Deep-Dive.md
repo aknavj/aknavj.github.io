@@ -1,5 +1,7 @@
 ---
 layout: article
+project: scghost
+image: /assets/img/posts/scg_img0.png
 title: "Reversing a Dead Legend: Inside StarCraft Ghost's NOD Engine - PART 2"
 description: "Mapping NOD as a black box: how Starev reconstructs the application boundary, staged startup, main loop, and connections between engine subsystems."
 tags: reverse-engineering starcraft ghost nod-engine nihilistic disassembly

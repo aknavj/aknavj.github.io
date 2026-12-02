@@ -1,0 +1,2 @@
+{% assign preview_path = include.src | remove_first: '/assets/img/' | prepend: '/assets/img/previews/' | append: '.webp' %}
+<img{% if include.class %} class="{{ include.class }}"{% endif %} src="{{ preview_path | relative_url }}" alt="{{ include.alt | escape }}" loading="lazy" decoding="async">

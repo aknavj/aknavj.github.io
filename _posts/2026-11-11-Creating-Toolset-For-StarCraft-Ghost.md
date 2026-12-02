@@ -1,5 +1,7 @@
 ---
 layout: article
+project: scghost
+image: /assets/img/posts/scgmap/nodsdk-tools.jpg
 title: "Building a Toolset for StarCraft: Ghost"
 description: "Turning reverse-engineered NOD formats into a GtkRadiant editor, a source-preserving level workflow, and native test maps for the surviving Xbox build."
 tags: reverse-engineering starcraft ghost nod-engine gtkradiant level-editing preservation

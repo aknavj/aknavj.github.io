@@ -1,5 +1,7 @@
 ---
 layout: article
+project: doom3
+image: /assets/img/posts/d3pt-refactor/compare_0003_pt_32spp.png
 title: "Refactoring Doom 3's Path Tracer: CUDA, OpenCL, and Renderer Correctness"
 description: "A renderer case study covering the CUDA-to-OpenCL port, tree construction, Doom 3 material stages, and a controlled denoiser comparison."
 tags: path-tracing cuda opencl doom3 idtech4 graphics benchmarking ai

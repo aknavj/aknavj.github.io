@@ -1,0 +1,9 @@
+{% assign project_posts = site.posts | where: "project", include.project | reverse %}
+<ol class="project-reading-list">
+    {% for post in project_posts %}
+    <li>
+        <a href="{{ post.url | relative_url }}"{% if page.url == post.url %} aria-current="page"{% endif %}>{{ post.title }}</a>
+        {% if page.url == post.url %}<span class="reading-current">You are here</span>{% endif %}
+    </li>
+    {% endfor %}
+</ol>

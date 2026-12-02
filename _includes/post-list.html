@@ -1,0 +1,12 @@
+<div class="research-list">
+    {% for post in include.posts %}
+    <a class="research-item" href="{{ post.url | relative_url }}">
+        <span class="ri-date mono">{{ post.date | date: "%Y.%m.%d" }}</span>
+        <span class="ri-main">
+            <span class="ri-title">{{ post.title }}</span>
+            <span class="ri-desc">{{ post.description | default: post.excerpt | strip_html | truncatewords: 26 }}</span>
+        </span>
+        <span class="ri-cat">{{ post.categories | join: " / " }}</span>
+    </a>
+    {% endfor %}
+</div>

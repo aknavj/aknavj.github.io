@@ -1,0 +1,24 @@
+- id: doom3
+  title: Doom 3 Path Tracing
+  url: /projects/doom-3-path-tracing/
+  image: /assets/img/posts/d3pt_pathtraced.png
+  alt: Doom 3 scene rendered with the GPU path tracer
+  topic: Rendering / CUDA / OpenCL
+  description: Replacing Doom 3's rasterizer with a GPU path tracer, then separating scene extraction from compute backends.
+  action: Explore project
+- id: scghost
+  title: StarCraft Ghost / OpenNOD
+  url: /projects/starcraft-ghost/
+  image: /assets/img/posts/scgmap/nodsdk-tools.jpg
+  alt: OpenNOD editor, asset tools, and a custom map running in StarCraft Ghost
+  topic: Reverse engineering / Tools
+  description: From investigating a surviving Xbox build to asset parsers, native PC execution, and a level-editing workflow.
+  action: Explore project
+- id: quine
+  title: QUINE / Engine Work
+  url: /realtime-art/
+  image: /assets/img/renders-rt/ark-ssao-rendering.jpg
+  alt: The Stonemason ARK rendered in QUINE
+  topic: Engines / Real-time graphics
+  description: Selected engine and rendering work, including terrain visualization, shaders, volumetric lighting, and experiments.
+  action: View realtime gallery

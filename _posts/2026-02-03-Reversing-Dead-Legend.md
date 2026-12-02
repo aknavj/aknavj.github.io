@@ -1,5 +1,7 @@
 ---
 layout: article
+project: scghost
+image: /assets/img/posts/scg_img0.png
 title: "Reversing a Dead Legend: Inside StarCraft Ghost's NOD Engine - PART 1"
 description: "Two years of spare-time investigation into StarCraft Ghost's development build, and the small architecture reconstruction that grew out of it."
 tags: reverse-engineering starcraft ghost nod-engine nihilistic disassembly

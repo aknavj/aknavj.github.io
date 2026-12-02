@@ -1,0 +1,51 @@
+---
+layout: default
+---
+{% assign project = site.data.projects | where: "id", page.project | first %}
+<main class="section project-page" id="main-content">
+    <a class="article-back" href="{{ '/projects/' | relative_url }}">&#8592; All projects</a>
+    <header class="section-head">
+        <p class="eyebrow">{{ project.topic }}</p>
+        <h1 class="section-title">{{ page.title }}</h1>
+        <p class="section-sub">{{ page.subtitle }}</p>
+    </header>
+    {% if page.facts %}
+    <dl class="project-facts">
+        {% for fact in page.facts %}
+        <div>
+            <dt>{{ fact.label }}</dt>
+            <dd>{{ fact.value }}</dd>
+        </div>
+        {% endfor %}
+    </dl>
+    {% endif %}
+    {% if page.showcase %}
+    <section class="project-showcase" aria-labelledby="showcase-title">
+        <h2 id="showcase-title">{{ page.showcase.title }}</h2>
+        <p class="showcase-intro">{{ page.showcase.description }}</p>
+        <div class="showcase-grid">
+            {% for item in page.showcase.images %}
+            <figure>
+                <a href="{{ item.image | relative_url }}" aria-label="{{ item.title | prepend: 'Open full-size: ' | escape }}">
+                    {% include preview-image.html src=item.image alt=item.alt %}
+                </a>
+                <figcaption><strong>{{ item.title }}</strong><span>{{ item.caption }}</span></figcaption>
+            </figure>
+            {% endfor %}
+        </div>
+    </section>
+    {% else %}
+    <figure class="project-cover">
+        <img src="{{ project.image | relative_url }}" alt="{{ project.alt | escape }}" fetchpriority="high">
+        <figcaption>{{ page.image_caption }}</figcaption>
+    </figure>
+    {% endif %}
+    <div class="prose project-overview">
+        {{ content }}
+    </div>
+    <section class="project-reading" aria-labelledby="project-writing">
+        <p class="eyebrow">Behind the project</p>
+        <h2 id="project-writing">Read the story, in order.</h2>
+        {% include project-articles.html project=page.project %}
+    </section>
+</main>

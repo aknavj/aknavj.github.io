@@ -1,5 +1,7 @@
 ---
 layout: article
+project: scghost
+image: /assets/img/posts/scgmap/scghost-debug-frame-toggled.png
 title: "Nova, Signing Off: One Last Shot at StarCraft Ghost"
 description: "Taking StarCraft Ghost from an Xbox prototype to a native Windows executable with XboxRecomp, a Direct3D 11 backend, and one last round of late-night debugging."
 tags: reverse-engineering starcraft ghost nod-engine recompilation xbox directx

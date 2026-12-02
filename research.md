@@ -1,21 +1,14 @@
 ---
 layout: section
-title: Research
-subtitle: Long-form writeups — reverse engineering, rendering, and engine architecture. Findings from the disassembler and the renderer.
+title: Writing
+subtitle: Technical deep dives, project journals, and personal engineering stories. What worked, what broke, and what I learned.
 permalink: /research/
-index_label: "04"
+index_label: "02"
 wide: true
 ---
-<div class="research-list">
-  {% for post in site.posts %}
-  {% assign catlist = post.categories | join: ' ' | split: ' ' %}
-  <a class="research-item" href="{{ post.url | relative_url }}">
-    <span class="ri-date mono">{{ post.date | date: "%Y.%m.%d" }}</span>
-    <span class="ri-main">
-      <span class="ri-title">{{ post.title }}</span>
-      <span class="ri-desc">{{ post.description | default: post.excerpt | strip_html | truncatewords: 26 }}</span>
-    </span>
-    {% if catlist.size > 0 %}<span class="ri-cat">{{ catlist | join: " / " }}</span>{% endif %}
-  </a>
-  {% endfor %}
+<div class="section-note writing-start">
+  <h2>Following a project?</h2>
+  <p>Read the <a href="{{ '/projects/doom-3-path-tracing/' | relative_url }}">Doom 3 rendering articles</a> or the <a href="{{ '/projects/starcraft-ghost/' | relative_url }}">StarCraft Ghost / OpenNOD series</a> in order, with an overview of the work.</p>
 </div>
+<h2 class="content-heading">All articles, newest first</h2>
+{% include post-list.html posts=site.posts %}

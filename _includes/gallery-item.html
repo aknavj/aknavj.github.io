@@ -1,0 +1,28 @@
+{% assign item = include.item %}
+<div class="gallery-entry">
+    <button class="gallery-item{% if item.video or item.youtube %} is-video{% endif %}"
+            data-type="{% if item.youtube %}youtube{% elsif item.video %}video{% else %}image{% endif %}"
+            data-full="{% if item.youtube %}{{ item.youtube }}{% elsif item.video %}{{ item.video | relative_url }}{% else %}{{ item.image | relative_url }}{% endif %}"
+            data-title="{{ item.title | escape }}"
+            data-caption="{{ item.caption | escape }}">
+        {% if item.youtube %}
+        <img class="gallery-media" src="{% if item.poster %}{{ item.poster | relative_url }}{% else %}https://i.ytimg.com/vi/{{ item.youtube }}/maxresdefault.jpg{% endif %}" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/{{ item.youtube }}/mqdefault.jpg';" alt="{{ item.title | escape }}" loading="lazy">
+        <span class="gallery-badge" aria-hidden="true">&#9658;</span>
+        {% elsif item.video %}
+        <video class="gallery-media" src="{{ item.video | relative_url }}#t=0.5"{% if item.poster %} poster="{{ item.poster | relative_url }}"{% endif %} muted loop playsinline preload="metadata"></video>
+        <span class="gallery-badge" aria-hidden="true">&#9658;</span>
+        {% else %}
+        {% include preview-image.html src=item.image alt=item.title %}
+        {% endif %}
+        <span class="gallery-cap">
+            <span class="gt">{{ item.title }}</span>
+            {% if item.caption %}<span class="gc">{{ item.caption }}</span>{% endif %}
+        </span>
+    </button>
+    {% if item.process %}
+    <button class="gallery-item gallery-process" data-type="image"
+            data-full="{{ item.process | relative_url }}"
+            data-title="{{ item.process_title | escape }}"
+            data-caption="{{ item.process_caption | escape }}">View process image <span class="visually-hidden">for {{ item.title }}</span><span aria-hidden="true"> &#8599;</span></button>
+    {% endif %}
+</div>

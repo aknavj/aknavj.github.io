@@ -1,5 +1,7 @@
 ---
 layout: article
+project: scghost
+image: /assets/img/posts/scg_img0.png
 title: "Reversing a Dead Legend: Inside StarCraft Ghost's NOD Engine - PART 3"
 description: "Building OpenNOD SDK to test the understanding of Ghost's custom file formats and make the data accessible without reconstructing the entire engine."
 tags: reverse-engineering starcraft ghost nod-engine nihilistic asset-formats tooling

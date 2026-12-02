@@ -1,7 +1,7 @@
 ---
 layout: default
 ---
-<main class="section">
+<main class="section" id="main-content">
     <header class="section-head">
         <span class="section-index">{{ page.index_label }} — {{ site.author.name | upcase }}</span>
         <h1 class="section-title">{{ page.title }}</h1>
@@ -9,28 +9,24 @@ layout: default
     </header>
 
     {% if page.gallery %}
-    <div class="gallery" id="gallery">
-        {% for item in page.gallery %}
-        <button class="gallery-item{% if item.video or item.youtube %} is-video{% endif %}"
-                data-type="{% if item.youtube %}youtube{% elsif item.video %}video{% else %}image{% endif %}"
-                data-full="{% if item.youtube %}{{ item.youtube }}{% elsif item.video %}{{ item.video | relative_url }}{% else %}{{ item.image | relative_url }}{% endif %}"
-                data-title="{{ item.title | escape }}"
-                data-caption="{{ item.caption | escape }}">
-            {% if item.youtube %}
-            <img class="gallery-media" src="{% if item.poster %}{{ item.poster | relative_url }}{% else %}https://i.ytimg.com/vi/{{ item.youtube }}/maxresdefault.jpg{% endif %}" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/{{ item.youtube }}/mqdefault.jpg';" alt="{{ item.title | escape }}" loading="lazy">
-            <span class="gallery-badge" aria-hidden="true">&#9658;</span>
-            {% elsif item.video %}
-            <video class="gallery-media" src="{{ item.video | relative_url }}#t=0.5"{% if item.poster %} poster="{{ item.poster | relative_url }}"{% endif %} muted loop playsinline preload="metadata"></video>
-            <span class="gallery-badge" aria-hidden="true">&#9658;</span>
-            {% else %}
-            <img src="{{ item.image | relative_url }}" alt="{{ item.title | escape }}" loading="lazy">
-            {% endif %}
-            <span class="gallery-cap">
-                <span class="gt">{{ item.title }}</span>
-                {% if item.caption %}<span class="gc">{{ item.caption }}</span>{% endif %}
-            </span>
-        </button>
-        {% endfor %}
+    <div id="gallery">
+        <h2 class="content-heading">Selected work</h2>
+        <div class="gallery">
+            {% for item in page.gallery %}
+            {% unless item.archive %}{% include gallery-item.html item=item %}{% endunless %}
+            {% endfor %}
+        </div>
+        {% assign archived_items = page.gallery | where: "archive", true %}
+        {% if archived_items.size > 0 %}
+        <details class="gallery-archive">
+            <summary>{{ page.archive_title | default: "Earlier work and studies" }} <span class="archive-count">{{ archived_items.size }} pieces</span></summary>
+            <div class="gallery">
+                {% for item in archived_items %}
+                {% include gallery-item.html item=item %}
+                {% endfor %}
+            </div>
+        </details>
+        {% endif %}
     </div>
     {% endif %}
 
@@ -48,7 +44,7 @@ layout: default
 </main>
 
 {% if page.gallery %}
-<div class="lightbox" id="lightbox" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Image viewer">
+<div class="lightbox" id="lightbox" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Media viewer" aria-describedby="lb-cap">
     <button class="lb-close" id="lb-close" aria-label="Close">&#10005;</button>
     <button class="lb-prev" id="lb-prev" aria-label="Previous image">&#8249;</button>
     <figure class="lb-figure">
@@ -56,8 +52,9 @@ layout: default
         <video id="lb-video" controls playsinline preload="metadata" hidden></video>
         <div id="lb-youtube" class="lb-youtube" hidden></div>
         <figcaption id="lb-cap"></figcaption>
+        <p id="lb-status" class="lb-status" role="status"></p>
     </figure>
     <button class="lb-next" id="lb-next" aria-label="Next image">&#8250;</button>
-    <div class="lb-counter" id="lb-counter"></div>
+    <div class="lb-counter" id="lb-counter" aria-live="polite" aria-atomic="true"></div>
 </div>
 {% endif %}

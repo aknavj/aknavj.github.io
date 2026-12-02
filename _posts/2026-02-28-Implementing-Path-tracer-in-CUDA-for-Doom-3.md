@@ -1,5 +1,8 @@
 ---
 layout: article
+project: doom3
+description: "How Doom 3's submitted geometry and lights become a CUDA path-tracing scene, from GPU BVH construction to lighting and material conversion."
+image: /assets/img/posts/d3pt_pathtraced.png
 title: "Implementing a CUDA Path Tracer Inside Doom 3"
 tags: cuda path-tracing doom3 idtech4 rendering dhewm3
 categories: graphics
