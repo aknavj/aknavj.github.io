@@ -30,7 +30,7 @@ Study a loader and its data
 
 That became **OpenNOD SDK**, in the `nodsdk-scghost` project. Its immediate purpose is to inspect the data, not execute Ghost's gameplay.
 
-The viewer gives practical evidence for individual parts of the reconstruction. It is not proof that the whole architecture is correct, but it makes specific mistakes easier to find.
+A bad texture or misplaced model gave me a specific parser result to investigate, without having to debug a running engine around it.
 
 ---
 
@@ -44,7 +44,7 @@ The project has three main pieces:
 | OpenGL viewer with an ImGui interface | Browse files, inspect fields, and preview supported content |
 | Blender import plugin | Bring supported models, levels, and animations into another tool |
 
-Separating the parsers from the viewer matters. The interpretation of a model file should not depend on the browser panel that displays it. The same understanding can support inspection, conversion, or another community tool.
+The parser library can be used without the browser panels, so the viewer and Blender importer can share the same interpretation of a model file.
 
 The browser also gives access to more than images. Some files are better understood as lists of tracks, material properties, scene records, or audio entries.
 
@@ -64,7 +64,7 @@ This is why the inspector and preview belong together. One shows what the parser
 
 ## A Level Tests the Connections
 
-The next useful test is not a larger model. It is a group of files that depend on one another.
+Loading a level let me test files that depend on one another.
 
 Level geometry describes the environment. Materials refer to textures. Scene data describes placements and entity types. Models supply visible objects.
 
@@ -107,7 +107,7 @@ Scene inspection shows entity types and placement data. Material inspection expo
 
 Audio banks benefit from the same approach. Listing entries and playing supported waves makes their organization easier to understand. Decoding a wave is separate from reproducing the game's cue handling, mixing, and effects.
 
-This is the broader purpose of the browser: give each format a view that makes its structure understandable. A table can be as useful as a rendered mesh.
+For these formats, I often need a table of records more than a rendered preview.
 
 ---
 
@@ -115,7 +115,7 @@ This is the broader purpose of the browser: give each format a view that makes i
 
 The project documents format relationships and implements parsers, but support is not uniform. Reading a header, decoding a useful subset, and reproducing every field are different levels of understanding.
 
-Likewise, displaying a scene is not running the game. The viewer does not recreate AI, physics, objectives, or mission scripting.
+The viewer does not run AI, physics, objectives, or mission scripting.
 
 What it does provide is a way to test the boundary between stored data and the systems that consume it. If the same assumptions produce sensible geometry, references, and placements across files, they become more credible. When the result disagrees, there is a smaller problem to investigate than an entire reconstructed engine.
 
@@ -125,11 +125,11 @@ The earlier NOD SDK for *Vampire* helps as a comparison, but Ghost's formats mus
 
 ## A Foundation for Community Tools
 
-The longer-term value is not limited to viewing Ghost's assets. Documented formats and reusable parsers could support future modding work or help bring back parts of the NOD SDK toolchain for community development.
+I'd like to use these parsers and format notes for modding tools, eventually bringing back parts of the NOD SDK toolchain.
 
 An inspector and importer are steps toward that goal, not a finished replacement for the original tools. Editing, exporting, and validating content for the runtime require more work.
 
-Still, making the data readable is a useful beginning. It lets someone investigate a scene or animation without repeating every step of the original disassembly effort.
+The inspector already lets me investigate a scene or animation without returning to the disassembly for every field.
 
 The tools also remain separate from the proprietary game data. Understanding a format does not confer permission to redistribute the assets stored in it.
 

@@ -27,7 +27,7 @@ A Ghost level isn't a single file. Three files can share a name and describe dif
 | `.nsd` | Scene placements, instance modifiers, and native behavior data. |
 | `.npd` | Navigation waypoints and directed links. |
 
-Those files also refer to resources outside the level: materials in NSA archives, models in NOD files or NMB bundles, and object templates in NOT archives. A room can look right in the editor even if its floor has no usable collision or the entity in the corner resolves to the wrong template. A screenshot is a useful check, but it can't tell me either of those things.
+Those files also refer to resources outside the level: materials in NSA archives, models in NOD files or NMB bundles, and object templates in NOT archives. A room can look right in the editor even if its floor has no usable collision or the entity in the corner resolves to the wrong template.
 
 ---
 

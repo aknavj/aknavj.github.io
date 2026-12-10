@@ -35,3 +35,8 @@ exclude:
   - vendor
   - node_modules
   - README.md
+  - assets/img/posts/summer-internship/first-proxmox-instance.png
+  - assets/img/posts/summer-internship/first-proxmox-hlded.png
+  - assets/img/posts/summer-internship/first-proxmox-q3ded.png
+  - assets/img/posts/summer-internship/first-proxmox-wow-mangos.png
+  - assets/img/posts/summer-internship/second-proxmox.png

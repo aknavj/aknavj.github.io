@@ -45,7 +45,7 @@ WinMain
 
 The window procedure handles events such as activation and input-device reacquisition. The sequence handles the application's engine work.
 
-This division gave the reconstruction a useful outer boundary. Win32 owns the message mechanism; the engine decides what to do during a frame. It also explains why the PC entry path should not be described as the Xbox implementation.
+Win32 owns the message mechanism; the engine decides what to do during a frame. That gave me an outer boundary to reconstruct on the PC side.
 
 ---
 
@@ -72,7 +72,7 @@ MainLoop
        -> Initialized state
 ```
 
-This is an outline of the reconstructed path, not a claim that all those services are complete in Starev. It also makes the dependencies more concrete than saying "the engine starts everything."
+I recorded these startup calls and their dependencies even where the services themselves remained unimplemented.
 
 ---
 
@@ -94,9 +94,7 @@ The flags matter. A frame is not an unconditional list of "input, physics, draw,
 | Shell and UI | Update and draw the interface |
 | End of frame | Present through the renderer when appropriate |
 
-The table describes what the coordinator asks for. It does not describe the algorithms inside those systems.
-
-This was a manageable way to reconstruct the first few layers: establish the conditions and calls at the top, then preserve the interfaces below them.
+I could reconstruct these dispatch conditions and calls without first implementing every subsystem they reached.
 
 ---
 
@@ -104,7 +102,7 @@ This was a manageable way to reconstruct the first few layers: establish the con
 
 The foundation gives the higher layers common operations: memory management, debugging, file access, timing, input, and resource lookup. Math code supplies shared calculations rather than belonging to one gameplay subsystem.
 
-These services matter because calls to them recur throughout the application. Understanding file lookup once is more useful than treating every model or sound load as an unrelated operation.
+File lookup recurs in model and sound loading. Once I understood that shared path, I could follow both without starting over.
 
 Rendering has another boundary: higher-level model and animation handling sits above the Direct3D-facing code. A request involving a model does not belong at the same level as a device or texture operation, even if both ultimately contribute to the same frame.
 
@@ -120,7 +118,7 @@ Platform and application sequence
       Shared foundation and math
 ```
 
-This is a responsibility map, not a complete dependency graph. The actual code has cross-system calls that need to be followed individually.
+The diagram omits cross-system calls, which still need to be followed individually.
 
 ---
 

@@ -18,13 +18,13 @@ XboxRecomp offered a way to try it: translate the Xbox executable into code comp
 
 The [earlier investigation]({% post_url 2026-07-14-What-the-Data-Remembers-NOD-Engine-Part-3 %}) had left me with Starev's architecture skeleton and an asset viewer, OpenNOD SDK. Neither was a reconstructed runtime capable of playing Ghost.
 
-Later, I came across **XboxRecomp**, a fresh project bringing original Xbox titles to modern platforms. Its existence was the spark: it looked worth trying as a wild experiment, using what I had learned without waiting for a manual source reconstruction to be complete.
+Later, I came across **XboxRecomp**, a project for recompiling original Xbox titles. I wanted to see how far I could get with it using what I'd learned from Starev and OpenNOD SDK.
 
 This time, the result I wanted was a running game, not a reconstruction of what its files described.
 
-I returned to IDA and the notes from my earlier architecture and file-format work. This was my first XboxRecomp approach, growing naturally from those investigations rather than another retry of the same port. The scope was the existing Xbox prototype running as a native Windows executable, not finishing the cancelled game.
+I returned to IDA and my architecture and file-format notes. This was my first attempt with XboxRecomp, targeting the existing Xbox prototype as a native Windows executable.
 
-It was also a chance to test XboxRecomp's capabilities and push my own boundaries with recompilation. My usual area of expertise is elsewhere, so digging into emulation and the low-level mechanics behind this runtime was a learning process, not familiar ground. That made each working piece especially rewarding.
+Emulation and the low-level mechanics of the runtime were outside my usual work. I had a lot to learn before I could tell whether a failure came from the translated code or the platform behavior I was supplying.
 
 **The targets were specific:**
 
@@ -41,7 +41,7 @@ No new missions. No attempt to turn the prototype into the game Blizzard never s
 
 XboxRecomp reads an **XBE**, the original Xbox executable format, disassembles its code, recovers function boundaries and calling conventions, and generates C that can be compiled for Windows. A compatibility runtime supplies the Xbox kernel and hardware behavior that the generated code still expects.
 
-That distinction matters. This is not the original NOD source code, cleaned up and rebuilt with a newer compiler. The game still thinks it lives on an Xbox. Its memory layout, device registers, graphics commands, and callbacks all have to make sense in the new environment.
+The generated C is not recovered NOD source. The game still expects Xbox memory layouts, device registers, graphics commands, and callbacks.
 
 Ghost was an interesting test case: an early Nihilistic-era development build, built against **Xbox SDK 5659**, with the custom NOD engine rather than something widely used like RenderWare. The lack of optimization helps when reading the code, but it does not make the platform dependencies disappear.
 
@@ -103,7 +103,7 @@ The copy failure began in instruction discovery. Resynchronizing after a switch 
 
 These were separate dependencies in the loading path, not one renderer bug. Repairing them let execution reach the next unsupported operation.
 
-Eventually, **Scattered Forces**, the Mar Sara canyon level, got through its briefing and into rendered gameplay. Not proof that every level works. But a substantial step beyond looking at its geometry in my asset viewer.
+Eventually, **Scattered Forces**, the Mar Sara canyon level, got through its briefing and into rendered gameplay. I could finally try the level I'd been inspecting in the asset viewer, although other levels still needed testing.
 
 Sound was less cooperative.
 
@@ -143,7 +143,7 @@ Correctness stays ahead of the frame counter. Skipping a synchronization point o
 
 Agentic pair programming helped a lot with this effort: tracing generated code, narrowing down access violations, writing focused repairs, and keeping the repetitive work manageable.
 
-I usually knew which problem to tackle next. The agent accelerated the cycle of investigating a failure, implementing a repair, and testing again. That was a substantial change in how quickly I could reach a functional demo, not a substitute for checking its correctness.
+I usually knew which problem to tackle next. The agent helped me investigate failures and test repairs much faster than I could alone.
 
 It did not replace the loop of checking the original instructions in IDA, comparing behavior with Cxbx-Reloaded, and looking at what actually appeared on screen. The missing menu scene was a good reminder: thousands of successful draws can still produce the wrong picture. Audio packets can still carry silence.
 
@@ -157,7 +157,7 @@ Observe a failure
   -> Check the running game
 ```
 
-The agent helped with investigation and implementation. The original instructions and the game's behavior remained the checks on the result.
+I checked each repair against the original instructions and the running game.
 
 ---
 
@@ -165,7 +165,7 @@ The agent helped with investigation and implementation. The original instruction
 
 Once I had a functional demo, I made my changes available as open source. Within days, a fellow developer picked up where I had left off, introduced enhancements, and shared their updates while crediting the initial work.
 
-That handoff was one of the most rewarding results. Another developer could start from a working baseline instead of repeating the investigation. It is a concrete reason I value open source: my stopping point does not have to be the project's stopping point.
+That handoff was one of the most rewarding results. Another developer could start from the demo instead of repeating the investigation, and keep working after I stopped.
 
 ---
 

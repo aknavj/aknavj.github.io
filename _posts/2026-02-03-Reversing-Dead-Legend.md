@@ -8,7 +8,7 @@ tags: reverse-engineering starcraft ghost nod-engine nihilistic disassembly
 categories: reverse-engineering
 ---
 
-I wanted to know how *StarCraft: Ghost* had been built. Not how to finish it, port it, or replace its engine. Just how the thing worked.
+I wanted to know how *StarCraft: Ghost* had been built. Finishing or porting it was beyond what I had in mind; I just wanted to understand how it worked.
 
 The leaked development build offered an unusual starting point: alongside the Xbox prototype was a PC debug executable, `Star_d.exe`. It did not run correctly out of the box, but its disassembly and decompiled pseudo-code made parts of the engine's organization visible.
 
@@ -83,7 +83,7 @@ Foundation code and the interfaces between modules gave that skeleton structure.
 
 I did **not** deeply reconstruct physics, AI, the game library, or mission scripting. I followed those systems along the surface where the main flow called into them. Knowing where an AI update is dispatched is different from understanding how its behavior works internally.
 
-That distinction matters when reading the rest of the series. Starev was a way to organize and preserve what I understood. It was not a functioning replacement engine or a finished PC version of Ghost.
+Starev organized what I understood of those calls and interfaces. It could not run the game.
 
 ---
 
@@ -93,9 +93,9 @@ NOD's earlier use in an RPG explains some of its history. It does not establish 
 
 Rendering, file access, resource lookup, and timing can serve many kinds of games. Player movement and mission behavior are much more specific. The interesting question is where those responsibilities meet, and which assumptions have to change when the game changes.
 
-My surface-level reconstruction was not enough to measure the cost of that adaptation. An inherited filename or an old interface is a trace of history, not evidence that engine reuse caused Ghost's cancellation.
+I could not measure the cost of that adaptation from the few layers I had reconstructed, or use inherited filenames and interfaces to explain Ghost's cancellation.
 
-For someone interested in a genre-agnostic engine, this work offers an example to inspect, not a design recipe. The useful distinction is between shared services and game-specific behavior, rather than between an "RPG engine" and an "action engine."
+For my own engine work, I was more interested in how NOD separated shared services from game-specific behavior than in labeling it an "RPG engine" or an "action engine."
 
 ---
 

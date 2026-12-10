@@ -6,3 +6,4 @@ vendor/
 .bundle/
 Gemfile.lock
 _docs/
+/assets/img/posts/summer-internship/*.png

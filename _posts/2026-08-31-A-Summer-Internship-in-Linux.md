@@ -64,7 +64,7 @@ The last time I had set up MaNGOS was during *The Burning Crusade* era. Some of 
 
 We scrapped the first Proxmox setup and started over. This time we had a scenario: a winter LAN party for **10-15 friends and family**, with enough variety that we could change games without rebuilding the host between rounds.
 
-Our shortlist included *Aliens versus Predator 2* and *Aliens vs. Predator* (2010), the *Duke Nukem Forever 2001 Restoration Project* and the 2011 release, *Half-Life* and *Half-Life 2*, *Unreal Tournament* (1999), *Jedi Outcast*, *Jedi Academy*, *Minecraft*, *Urban Terror 4*, and *World of Warcraft: Classic* and *The Burning Crusade*. That was the planning list, not a claim that every title was ready for guests.
+Our shortlist included *Aliens versus Predator 2* and *Aliens vs. Predator* (2010), the *Duke Nukem Forever 2001 Restoration Project* and the 2011 release, *Half-Life* and *Half-Life 2*, *Unreal Tournament* (1999), *Jedi Outcast*, *Jedi Academy*, *Minecraft*, *Urban Terror 4*, and *World of Warcraft: Classic* and *The Burning Crusade*. We hadn't finished setting up every title.
 
 We used a spreadsheet to map each game's OS, CPU, memory, storage, and network requirements to a VM. For the shooters, the baseline was a recognizable **Aknavj Arcade** server name, up to 16 players, 20-minute rounds, no frag limit, and no friendly fire or bots where those settings applied. We kept each game's map rotation and message of the day in its own configuration.
 

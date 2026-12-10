@@ -167,19 +167,19 @@ The renderer exposes eight selectable visualization modes via the `r_cuMode` CVa
 
 ## Acceleration Structure
 
-*Doom 3* levels run to a few hundred thousand triangles, and because entities move, the BVH has to be rebuilt every frame. Building it on the CPU and uploading the result turned out to be roughly an order of magnitude too slow, so the construction runs entirely on the GPU, following Karras's 2012 paper. It breaks down into five phases — four custom kernels, plus a sort delegated to Thrust.
+*Doom 3* levels run to a few hundred thousand triangles. This version rebuilds a single BVH every frame to include moving entities. My CPU build and upload path was too slow for that, so I moved construction to the GPU, following Karras's 2012 paper. It breaks down into five phases — four custom kernels, plus a sort delegated to Thrust.
 
 **Morton codes.** Each triangle's centroid is normalized to $[0, 1]$ within the scene's axis-aligned bounding box and encoded into a 30-bit Morton code — 10 bits per axis, interleaved via `expandBits`. This maps three-dimensional spatial proximity to a one-dimensional sort key along a space-filling Z-curve.
 
-**Radix sort.** Thrust's `sort_by_key` sorts the Morton codes and their associated triangle indices in parallel. This is the most expensive phase and the one that forces a host synchronization — the CUDA stream has to drain before Thrust takes over the default stream. I considered writing a custom radix sort to avoid the sync and decided against it; Thrust's is a production-grade primitive, and beating it is not a fight worth picking here.
+**Radix sort.** Thrust's `sort_by_key` sorts the Morton codes and their associated triangle indices in parallel. This is the most expensive phase. In this implementation, I synchronize the build stream before running the sort on the default stream. I considered a custom radix sort but kept Thrust while getting the builder working.
 
 **Radix tree.** An internal node kernel determines the split position for each node using the delta function — `__clz` applied to XOR'd Morton codes, with index-based tiebreaking for duplicates. Each internal node receives left and right child pointers. Parent pointers are stored for the subsequent bottom-up pass.
 
 **Leaf init.** A separate kernel writes leaf nodes containing per-triangle bounding boxes, epsilon-padded to prevent grazing-ray intersection misses.
 
-**Bottom-up AABBs.** Starting from every leaf, each thread walks up the parent chain. An atomic counter per internal node ensures that the second child to arrive computes the union AABB while the first child exits immediately. This guarantees that every internal node is visited exactly once.
+**Bottom-up AABBs.** Starting from every leaf, each thread walks up the parent chain. An atomic counter per internal node ensures that the second child to arrive computes the union AABB while the first child exits immediately. Each internal node's bounds are therefore computed once, after both children are ready.
 
-The custom kernels run on a dedicated CUDA stream. Thrust's `sort_by_key`, however, forces a stream sync and runs on the default stream. I spent a while trying to work around this before accepting it as the one host-side stall in the build pipeline.
+The custom kernels run on a dedicated CUDA stream. The handoff to the default-stream sort leaves a host-side stall in this version of the build pipeline.
 
 **Traversal.** At render time, each thread performs a stack-based BVH walk with front-to-back child ordering. The thread maintains a 128-entry local stack and pushes the nearer child last so it is popped first. Listing 2 shows the traversal loop.
 
@@ -255,7 +255,7 @@ Materials are pointer-cached using an `idHashIndex` keyed on the `idMaterial` po
 
 ## Shading Model
 
-The shading model is a Cook-Torrance microfacet BRDF with the GGX distribution — the same combination Karis described for Unreal Engine 4 in 2013, and by now the default choice for PBR pipelines. It consumes the albedo, roughness, and metallic values produced by the material conversion, and covers the range from rough diffuse to sharp metallic reflection without special cases — which is exactly what a scene full of scratched metal and painted concrete needs.
+The shading model is a Cook-Torrance microfacet BRDF with the GGX distribution, following the approach Karis described for Unreal Engine 4 in 2013. It consumes the albedo, roughness, and metallic values produced by the material conversion. Those parameters let me tune the scratched metal and painted concrete without writing a separate shading model for each.
 
 **Normal distribution function.** The GGX (Trowbridge-Reitz) distribution defines the microfacet orientation probability:
 
@@ -301,7 +301,7 @@ This falls off smoothly to zero at the radius boundary, avoiding both a hard cut
 
 ## Volumetric Scattering
 
-I'll admit this feature has no justification beyond wanting it. *Doom 3* never shipped with volumetric lighting, and ray-marched scattering is expensive. But the flashlight beam cutting through a dark corridor is the image everyone remembers from this game, and I wanted to render it properly at least once.
+I'll admit this feature started with an image I wanted to see: a flashlight beam scattering through a dark *Doom 3* corridor. I added ray-marched scattering even though I knew it would be expensive.
 
 The kernel ray-marches from the camera to the first surface hit. At each step it casts a shadow ray toward the light, computes distance attenuation, evaluates a Henyey-Greenstein phase function for directional scattering, and accumulates in-scattered radiance weighted by Beer's law transmittance. Spotlights get a minimum forward scattering bias ($g \geq 0.7$) so their beams read as cones instead of dissolving into fog.
 
@@ -318,7 +318,7 @@ Projected light textures are sampled during the march too, so a light with a col
 
 The path tracing math is the well-documented part of this project. The harder problem was making the result look like *Doom 3* — not a generic PBR renderer that happens to load *Doom 3* assets, but the actual game, with its artistic decisions intact.
 
-**No ambient fill.** The tracer trusts the placed lights and nothing else — no environment map, no sky bleed, no constant ambient term. A corridor with no `idLight` entities renders black, because that darkness is *Doom 3*'s visual signature. Adding a hemispheric ambient term would take five minutes and ruin the game.
+**No ambient fill.** The tracer uses the placed lights without an environment map or a constant ambient term. Unlit surfaces stay dark unless they receive indirect or emissive contributions. I wanted to keep that contrast rather than brighten every corridor with a hemispheric ambient term.
 
 **Blend-mode classification per hit.** The original renderer handles alpha-tested grates, additive particles, modulate-blended decals, and translucent glass through draw-order blending. A path tracer has no draw order, so each intersection gets classified instead: pass-through (attenuate throughput), additive (add energy), modulate (multiply throughput), or bounce. Transparent classifications don't consume bounce budget, so a ray can traverse twenty decal layers as one logical bounce. Opaque `noShadows` decals — blood splatters, bullet marks — need their own special case: light the decal, composite it over the throughput, and continue the ray. Before I added this classification, every decal in the game was an opaque wall.
 
@@ -330,17 +330,17 @@ The guiding rule throughout: match what the original renderer *did*, not what a 
 
 This is an interactive path tracer for a game engine, not a production renderer, and the design reflects that at every level.
 
-**One-bounce indirect illumination.** The GI pass takes a single hemisphere sample at the primary hit and evaluates direct lighting wherever it lands. There is no recursive multi-bounce GI, no photon mapping, no irradiance caching. In *Doom 3*'s tight, heavily occluded corridors, one bounce supplies most of the perceptible ambient; further bounces would multiply the ray count for a difference I doubt anyone would notice.
+**One-bounce indirect illumination.** The GI pass takes a single hemisphere sample at the primary hit and evaluates direct lighting wherever it lands. There is no recursive multi-bounce GI, no photon mapping, no irradiance caching. One bounce gave me the corridor fill I wanted without the cost of tracing further bounces.
 
-**Cosine-weighted hemisphere sampling.** Bounce directions are drawn proportional to $\cos\theta$, the simplest defensible importance sampling strategy. There is no BRDF importance sampling and no multiple importance sampling. MIS is standard in production renderers for good reason — without it, glossy highlights converge slowly and caustics never resolve at all. I traded that variance reduction for implementation simplicity: one sampling strategy, one PDF, no weight bookkeeping.
+**Cosine-weighted hemisphere sampling.** Bounce directions are drawn proportional to $\cos\theta$. There is no BRDF importance sampling and no multiple importance sampling, so this sampling strategy is poorly suited to sharp glossy lobes. I kept one sampling strategy and one PDF for implementation simplicity, at the cost of slower convergence.
 
-Other standard features are absent for similar reasons. All computation is RGB, so there is no spectral dispersion. Surfaces are opaque at the shading point, so no subsurface scattering for skin or wax. Paths trace exclusively from the camera, so specular-to-diffuse transport (caustics) is invisible. In a game made of metal corridors and concrete, none of these omissions show.
+All computation is RGB, with no spectral dispersion. The shading model has no subsurface scattering for skin or wax, and this implementation does not reproduce caustics. I focused on the metal corridors and concrete, although those omissions limit which materials and lighting effects it can reproduce.
 
 **No denoiser.** Noise is handled by brute-force temporal accumulation: each frame adds into a persistent HDR buffer, the tone mapper divides by the accumulated frame count, and camera movement resets everything. At 4 SPP the first frame is grainy but legible, direct lighting cleans up after about 50 frames, and soft shadows take a few hundred. Russian roulette terminates low-energy paths with the usual inverse-probability compensation, and a firefly clamp keeps single hot samples from dominating a pixel's average.
 
-Scene capacity is fixed at compile time — 1M triangles, 2K textures, 512 lights, 2M BVH nodes, all `cudaMalloc`'d once at startup. Transparency-aware shadow rays give up after 8 surfaces. Every pixel gets the same SPP regardless of local variance. These limits are comfortable for *Doom 3*; they would not survive contact with an open-world scene.
+Scene capacity is fixed at compile time — 1M triangles, 2K textures, 512 lights, 2M BVH nodes, all `cudaMalloc`'d once at startup. Transparency-aware shadow rays give up after 8 surfaces. Every pixel gets the same SPP regardless of local variance. Larger scenes or deeper transparency stacks would need different limits or allocation strategies.
 
-**Runtime configuration.** Everything is gated behind a CMake flag (`-DCUDA_PATHTRACER=ON`) and a runtime CVar (`r_cuDraw 1`); with the flag off, dhewm3 builds and runs its stock OpenGL renderer unmodified. Around 50 CVars expose SPP, bounce depth, Russian roulette thresholds, soft shadow scale, fog density, tone mapping operator, and so on — all adjustable from the *Doom 3* console mid-game, which made tuning far less painful than recompiling would have been. At the default 0.5× render scale the renderer runs at interactive rates on RTX hardware.
+**Runtime configuration.** Everything is gated behind a CMake flag (`-DCUDA_PATHTRACER=ON`) and a runtime CVar (`r_cuDraw 1`); with the flag off, dhewm3 builds and runs its stock OpenGL renderer unmodified. Around 50 CVars expose SPP, bounce depth, Russian roulette thresholds, soft shadow scale, fog density, tone mapping operator, and so on — all adjustable from the *Doom 3* console mid-game, which made tuning far less painful than recompiling would have been. The default render scale is 0.5×; a useful performance comparison still needs a named GPU, scene, resolution, and sample budget.
 
 <!-- TODO(performance): measure and replace the vague claim above. For eg. table — one representative map (e.g. mars_city1), noting GPU model:
 
@@ -355,7 +355,7 @@ Scene capacity is fixed at compile time — 1M triangles, 2K textures, 512 light
 | Readback + blit | TODO ms |
 -->
 
-What it produces is plausible images at interactive rates — enough to walk through *Doom 3* and watch real light transport interact with real geometry. The missing features listed above aren't a roadmap; most of them would require rewriting the kernel around a different architecture. The project set out to answer one question — what does *Doom 3* look like under physically based light transport — and I tried to resist answering any others.
+I can walk through *Doom 3* with the renderer, but I haven't supplied the timings needed to characterize its performance here. The missing features above aren't all planned additions; several would require substantial changes to the kernel.
 
 ---
 
@@ -374,15 +374,15 @@ Most of the difficult bugs in this project shared a trait: the renderer kept pro
 
 **Projected light UV precision.** The `lightProject[4]` planes produce UV coordinates through four dot products, and floating-point error in the frustum depth calculation showed up as hard banding rings in what should have been smooth spotlight falloff. The GL renderer never hit this because its stencil-and-blend pipeline never evaluates the projection as a continuous function. Normalizing the depth interpolation and adding an epsilon floor fixed it.
 
-All three bugs point at the same underlying fact: *Doom 3*'s data and its renderer had an implicit contract that nobody ever needed to write down, because both sides were developed together. Swapping out the renderer broke every clause of that contract at once. In practice, much of this project was less about implementing light transport and more about reverse-engineering twenty-year-old assumptions from the render output.
+In each case, the assets depended on behavior in the original renderer that I had missed. Comparing the same view in both backends helped me find those assumptions.
 
 ---
 
 ## Future Work
 
-The immediate plan is an OpenCL port. The project is currently locked to NVIDIA hardware, which limits both who can run it and what I can test against. Nothing in the design is actually CUDA-specific — the kernel structure, BVH layout, and material pipeline would carry over — so the translation is mostly mechanical: launch syntax, allocation APIs, math intrinsics. The real casualty is Thrust's `sort_by_key`, which would need replacing with a custom radix sort or something like CLRadixSort.
+The immediate plan is an OpenCL port. The project is currently locked to NVIDIA hardware, which limits both who can run it and what I can test against. I expect to reuse the kernel structure, BVH layout, and material pipeline, while replacing CUDA's launch syntax, allocation APIs, and intrinsics. Thrust's `sort_by_key` would also need a replacement, such as a custom radix sort or something like CLRadixSort.
 
-After that, the optimization backlog becomes worth touching: a two-level acceleration structure so static geometry stops being rebuilt every frame, GL interop to kill the `glDrawPixels` round trip, and better importance sampling. None of it changes what the renderer draws — only how long a frame takes.
+After that, I'd like to try a two-level acceleration structure so static geometry stops being rebuilt every frame, GL interop to remove the `glDrawPixels` round trip, and better importance sampling. I'd need to compare both timings and images: sampling changes can affect noise and convergence as well as frame time.
 
 ---
 
