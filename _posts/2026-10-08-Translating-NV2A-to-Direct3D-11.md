@@ -6,19 +6,22 @@ title: "Rendering StarCraft: Ghost: From NV2A Commands to Direct3D 11"
 description: "Inside XboxRecomp's native graphics backend: decoding Xbox command buffers, translating shader state, and keeping rendered surfaces consistent with guest memory."
 tags: reverse-engineering starcraft ghost xbox nv2a direct3d11 recompilation graphics
 categories: graphics
+last_modified_at: 2026-12-10
 ---
 
-# Native NV2A to D3D11 Translation
-
-How to translate Xbox NV2A pushbuffer commands into native Direct3D 11 draws
-while preserving guest state, memory updates and command completion.
-
-## Overview
+Recompiling *StarCraft: Ghost* for Windows leaves the game producing commands
+for an Xbox GPU. The native graphics backend has to interpret those commands,
+draw through Direct3D 11, and return the results to memory the game can read.
 
 The Windows pushbuffer backend consumes commands produced by recompiled game
 code and the Xbox D3D runtime. It translates raw NV2A method state rather than
 intercepting high-level D3D8 API calls. The implementation supports native
 rendering, but does not provide complete Xbox GPU emulation.
+
+This is the technical companion to [the Ghost recompilation article]({% post_url 2026-10-10-Nova-signing-off %}).
+The implementation details below follow the [backend documentation at revision `db65192`](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/docs/runtime/nv2a-d3d11-backend.md),
+dated October 12, 2026. This updated account retains its original October 8
+publication date; it includes work documented after that date.
 
 ## Architecture
 
@@ -54,40 +57,40 @@ Framebuffer presenter: displayed RGB image, F12 capture
 Geometry, textures, matrices, lighting, combiners and blend settings come from
 the guest command stream.
 
-The important distinction from a high-level D3D8 wrapper is that this backend
-consumes **raw NV2A method state**. An Xbox API enum, host D3D9 default, or
-high-level render-state conversion cannot automatically be substituted for a
-hardware register encoding.
+These are hardware method encodings. An Xbox API enum or a host D3D9 default
+cannot automatically stand in for the value of an NV2A register.
 
 ### Source Files
 
-All paths below are relative to the XboxRecomp repository.
+These source links use the same pinned XboxRecomp revision as the backend notes.
+They open a read-only source preview with syntax highlighting and an option to
+open the file on GitHub. Ctrl/Cmd-click keeps the usual new-tab behavior.
 
 | Component | Responsibility |
 | --- | --- |
-| [xbox_memory_layout.c](../../src/kernel/xbox_memory_layout.c) | Guest address mapping, NV2A register servicing and DMA consumption/completion ordering |
-| [nv2a_pb_scan.c](../../src/kernel/nv2a_pb_scan.c) | Walks the submitted command stream and dispatches method parameters |
-| [nv2a_pb_exec.c](../../src/kernel/nv2a_pb_exec.c) | Retains NV097 state, decodes vertices/textures, assembles native batches and reports unsupported methods |
-| [nv2a_gpu.h](../../src/kernel/nv2a_gpu.h) | C/C++ interface between command execution and native rendering |
-| [nv2a_gpu_d3d11.cpp](../../src/kernel/nv2a_gpu_d3d11.cpp) | D3D11 device, resources, caches, generated shaders, draw submission and readback |
-| [nv2a_gpu_shader.h](../../src/kernel/nv2a_gpu_shader.h) | Shared embedded HLSL for fixed transforms, lighting, texture stages, combiners, clipping and depth |
-| [nv2a_shader_cpu.h](../../src/d3d/nv2a_shader_cpu.h) | Shared NV2A descriptor definitions and numerical/decoding helpers; also used by the separate CPU path |
-| [d3d8_swizzle.h](../../src/d3d/d3d8_swizzle.h) | Shared swizzle, packed-format and DXT decoding |
-| [fb_present.c](../../src/video/fb_present.c) | Framebuffer window, RGB conversion and displayed-frame capture |
-| [lifter.py](../../tools/recomp/lifter.py), [translator.py](../../tools/recomp/translator.py) | Translation of guest CPU instructions that produce rendering state |
+| [xbox_memory_layout.c](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/xbox_memory_layout.c) | Guest address mapping, NV2A register servicing and DMA consumption/completion ordering |
+| [nv2a_pb_scan.c](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/nv2a_pb_scan.c) | Walks the submitted command stream and dispatches method parameters |
+| [nv2a_pb_exec.c](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/nv2a_pb_exec.c) | Retains NV097 state, decodes vertices/textures, assembles native batches and reports unsupported methods |
+| [nv2a_gpu.h](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/nv2a_gpu.h) | C/C++ interface between command execution and native rendering |
+| [nv2a_gpu_d3d11.cpp](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/nv2a_gpu_d3d11.cpp) | D3D11 device, resources, caches, generated shaders, draw submission and readback |
+| [nv2a_gpu_shader.h](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/nv2a_gpu_shader.h) | Shared embedded HLSL for fixed transforms, lighting, texture stages, combiners, clipping and depth |
+| [nv2a_shader_cpu.h](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/d3d/nv2a_shader_cpu.h) | Shared NV2A descriptor definitions and numerical/decoding helpers; also used by the separate CPU path |
+| [d3d8_swizzle.h](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/d3d/d3d8_swizzle.h) | Shared swizzle, packed-format and DXT decoding |
+| [fb_present.c](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/video/fb_present.c) | Framebuffer window, RGB conversion and displayed-frame capture |
+| [lifter.py](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/tools/recomp/lifter.py), [translator.py](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/tools/recomp/translator.py) | Translation of guest CPU instructions that produce rendering state |
 
-The separate [nv2a_pgraph_d3d11.c](../../src/nv2a/nv2a_pgraph_d3d11.c)
-translator is separate from this pushbuffer backend. Likewise, the older
-D3D8 combiner translator is not the pixel-shader generator described here.
+[nv2a_pgraph_d3d11.c](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/nv2a/nv2a_pgraph_d3d11.c)
+implements a different translation path. The older D3D8 combiner translator
+also lives outside the pixel-shader generator described here.
 
 The Windows backend is linked into `xbox_kernel` with C++17, `d3d11` and
-`d3dcompiler`; see [kernel CMake configuration](../../src/kernel/CMakeLists.txt).
+`d3dcompiler`; see [kernel CMake configuration](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/CMakeLists.txt).
 It requests a hardware D3D11 device and uses Shader Model 5.0 shaders. It does
 not retry with WARP when hardware initialization or native rendering fails.
 
 ## Draw Interface
 
-[nv2a_gpu.h](../../src/kernel/nv2a_gpu.h) deliberately separates three kinds of
+[nv2a_gpu.h](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/kernel/nv2a_gpu.h) defines three kinds of
 data:
 
 - **`Nv2aGpuVertex`**: position, diffuse/specular colors, four float4 texture
@@ -106,7 +109,7 @@ resources, checking layout and aliasing before use.
 The fixed/pretransformed input upload excludes the raw-attribute tail;
 programmable vertices upload the full structure. Input offsets for newer
 attributes derive from `offsetof`, and input-layout element counts derive
-from the descriptor array rather than a stale hardcoded count.
+from the descriptor array, so adding an attribute also changes the element count.
 
 ### Lifecycle Entry Points
 
@@ -123,9 +126,8 @@ from the descriptor array rather than a stale hardcoded count.
 
 On Windows, failure to render a submitted batch produces diagnostics and
 terminates the executor instead of silently switching to CPU rasterization.
-The non-Windows CPU path remains separate. CPU-side command decoding,
-topology conversion and texture-format decoding still occur; "zero CPU
-fallback" describes rasterization, not the absence of CPU work.
+The non-Windows CPU path remains separate. Command decoding, topology conversion,
+and texture-format decoding still run on the CPU.
 
 ## Command Processing and Geometry
 
@@ -135,7 +137,7 @@ at a submission boundary. It also implements incrementing/nonincrementing
 methods, both supported jump encodings, a DMA subroutine call/return slot,
 address checks and a bounded command walk. Discontinuous packets, invalid
 addresses, nested DMA subroutines and returns without calls fail explicitly.
-Consumption/completion is not fabricated by advancing GET before execution.
+GET advances as commands are consumed; completion must still reflect execution.
 
 The executor retains state between methods and assembles primitives at draw
 boundaries. Triangle lists, strips, fans/polygons, quads and quad strips become
@@ -345,9 +347,6 @@ clip mode. Color constants and other draw uniforms remain dynamic. This
 allows unused stages/branches to compile away without replacing guest
 material behavior with a universal `texture * diffuse` rule.
 
-Draw counters establish submission, not exact filtering or combiner precision.
-Validate stage behavior with controlled inputs and framebuffer comparisons.
-
 ## Rasterization, Depth, Stencil and Clipping
 
 The backend maps supported culling, front-face orientation, solid/wireframe
@@ -438,9 +437,8 @@ The source-address lookup index must be invalidated after insertion, even
 when eviction leaves the entry count unchanged. Otherwise shifted vector
 indices cause resident textures to miss and be recreated on subsequent binds.
 
-Resource reuse must preserve synchronization, surface publication and draw
-work. Measure creation, upload and publication costs separately when
-evaluating cache changes.
+Creation, upload, and publication have separate costs. Reducing resource
+creation alone does not establish a frame-time improvement.
 
 ## Debugging Guest Rendering State
 
@@ -513,8 +511,8 @@ Allocation, write and close failures are checked and reported.
 Input and audio initialization can block guest rendering before any draw
 reaches the backend. Diagnose those subsystems separately rather than treating
 their diagnostic overrides as renderer requirements. See the
-[input integration guide](https://github.com/aknavj/xboxrecomp/tree/modded-software-aknavj-rebased/src/input/README.md) and
-[audio guide](https://github.com/aknavj/xboxrecomp/tree/modded-software-aknavj-rebased/src/apu/README.md) for their setup and limitations.
+[input integration guide](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/input/README.md) and
+[audio guide](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/src/apu/README.md) for their setup and limitations.
 
 USB descriptor/HCCA metadata uses the contiguous physical window, separate
 from low XBE RAM. Payloads and APU DMA use page provenance recorded by
@@ -529,7 +527,9 @@ numerically overlapping banks.
 - Non-unit point sizes, point polygon fill and visible mixed front/back fill.
 - Exact NV2A arithmetic, W-buffer slope behavior and filtering footprints.
 - General framebuffer feedback and CPU/GPU memory coherence.
-- Full feature coverage and sustained frame-rate improvements.
+
+The backend does not cover every GPU feature, and these implementation details
+do not establish sustained frame-rate improvements.
 
 Implemented features still require validation against reference output.
 Successful builds, submission counters or individual captures do not establish
@@ -551,23 +551,8 @@ Useful reference entry points:
 - [xemu fixed-function shader generation](https://github.com/xemu-project/xemu/blob/master/hw/xbox/nv2a/pgraph/glsl/vsh-ff.c)
 - [NVIDIA texture-shader specification](https://registry.khronos.org/OpenGL/extensions/NV/NV_texture_shader.txt)
 
-## Adding Backend Features
+For the contributor checklist and further implementation details:
 
-For a new backend feature:
-
-1. Establish the raw method encoding and retained state, not just an API name.
-2. Wire executor capture, the C interface, C++ constants and HLSL together.
-3. Update input layouts, shader cache identity and resource requirements where
-   the feature changes them; constant-only changes should remain dynamic.
-4. Validate combinations explicitly instead of substituting success-shaped
-   defaults for unsupported behavior.
-5. Preserve target publication, completion, winding and provoking semantics.
-6. Distinguish compile success, submitted draws, exercised state and verified
-   pixels. A framebuffer/reference comparison is necessary for a visual fix.
-7. Inspect guest-produced state when valid renderer math yields an impossible
-   result; the error may originate in CPU translation rather than rendering.
-
-For further implementation details:
-
+- [Backend implementation guide](https://github.com/aknavj/xboxrecomp/blob/db65192d7146c1bf5210746ed45294364ecaa964/docs/runtime/nv2a-d3d11-backend.md#adding-backend-features).
 - [XboxRecomp implementation branch](https://github.com/aknavj/xboxrecomp/tree/modded-software-aknavj-rebased).
 - [StarCraft: Ghost recompilation project](https://github.com/aknavj/scghost-recomp).

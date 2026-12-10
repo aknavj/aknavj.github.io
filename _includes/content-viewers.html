@@ -1,0 +1,26 @@
+<div class="lightbox" id="lightbox" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Media viewer" aria-describedby="lb-cap">
+    <button class="lb-close" id="lb-close" aria-label="Close media viewer">&#10005;</button>
+    <button class="lb-prev" id="lb-prev" aria-label="Previous media">&#8249;</button>
+    <figure class="lb-figure">
+        <img id="lb-img" alt="" hidden>
+        <video id="lb-video" controls playsinline preload="metadata" hidden></video>
+        <div id="lb-youtube" class="lb-youtube" hidden></div>
+        <figcaption id="lb-cap"></figcaption>
+        <p id="lb-status" class="lb-status" role="status"></p>
+    </figure>
+    <button class="lb-next" id="lb-next" aria-label="Next media">&#8250;</button>
+    <div class="lb-counter" id="lb-counter" aria-live="polite" aria-atomic="true"></div>
+</div>
+{% if page.layout == 'article' %}
+<div class="lightbox source-viewer" id="source-viewer" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="source-title">
+    <section class="source-panel">
+        <header class="source-header">
+            <h2 id="source-title">Source preview</h2>
+            <a id="source-original" target="_blank" rel="noopener noreferrer">Open on GitHub &#8599;</a>
+            <button class="source-close" id="source-close" aria-label="Close source viewer">&#10005;</button>
+        </header>
+        <p id="source-status" class="source-status" role="status"></p>
+        <pre id="source-code" class="source-code" tabindex="0" aria-label="Read-only source code" hidden><span class="source-numbers" aria-hidden="true"></span><code></code></pre>
+    </section>
+</div>
+{% endif %}
