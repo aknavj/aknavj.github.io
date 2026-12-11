@@ -477,6 +477,73 @@ a:focus-visible, button:focus-visible, video:focus-visible {
     vertical-align: middle;
     cursor: zoom-in;
 }
+.video-embed {
+    max-width: 100%;
+    margin: 1.4em 0;
+}
+.video-embed-player {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border: 1px solid var(--line-strong);
+}
+.video-embed-player iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+.video-embed-poster {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: var(--bg-elev);
+    color: #fff;
+    cursor: pointer;
+}
+.video-embed .video-embed-poster img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: 0;
+    object-fit: cover;
+}
+.video-embed-play {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    padding-left: 4px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.75);
+    font-size: 30px;
+}
+.video-embed-poster:hover .video-embed-play,
+.video-embed-poster:focus-visible .video-embed-play { background: #c00; }
+.video-embed-poster:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+.video-embed-status {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    font-size: 13px;
+    text-align: center;
+}
+.video-embed figcaption {
+    margin-top: 8px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.video-embed-item { list-style: none; }
 
 .source-panel {
     display: flex;
@@ -567,7 +634,7 @@ a:focus-visible, button:focus-visible, video:focus-visible {
 .lb-figure [hidden] { display: none; }
 .lb-youtube {
     position: relative;
-    width: min(100%, 138.6vh);
+    width: min(calc(100vw - clamp(40px, 10vw, 128px)), 138.6vh);
     aspect-ratio: 16 / 9;
     max-height: 78vh;
     border: 1px solid var(--line);
@@ -591,6 +658,7 @@ a:focus-visible, button:focus-visible, video:focus-visible {
 .lb-figure figcaption b { color: var(--fg); font-weight: 700; }
 .lb-status { color: var(--muted); font-size: 13px; text-align: center; }
 .lb-status:empty { display: none; }
+.lb-original { color: var(--fg); font-size: 13px; text-underline-offset: 3px; }
 
 .lb-close, .lb-prev, .lb-next {
     position: absolute;
@@ -737,6 +805,24 @@ a:focus-visible, button:focus-visible, video:focus-visible {
     line-height: 1.6;
 }
 .prose pre code { background: none; border: none; padding: 0; font-size: inherit; }
+.prose .port-compare {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+.prose .port-compare > section { min-width: 0; }
+.prose .port-compare h4 { margin: 0 0 10px; font-size: 14px; }
+.prose .port-compare pre {
+    margin: 0;
+    padding: 12px;
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+    .prose .port-compare { grid-template-columns: 1fr; }
+}
 .prose img { border: 1px solid var(--line); margin: 1.4em 0; }
 .prose hr { border: none; border-top: 1px solid var(--line); margin: 2.4em 0; }
 .prose table { width: 100%; border-collapse: collapse; font-size: 14px; }

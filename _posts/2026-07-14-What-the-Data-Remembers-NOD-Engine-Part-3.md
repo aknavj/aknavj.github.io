@@ -16,7 +16,7 @@ A viewer was a smaller target. If I could read a model, display its texture, and
 
 ## From Reconstruction to a Testable Tool
 
-[Part 2]({% post_url 2026-03-31-NOD-Engine-Architecture-Deep-Dive %}) described Starev's architecture skeleton. Completing the systems beneath it would be a large task, and a mistake in a file loader could remain hidden behind many unrelated failures.
+[Part 2]({% post_url 2026-03-31-NOD-Engine-Architecture-Deep-Dive %}) traces NOD's application lifecycle and rendering path, including portal visibility, world drawing and Direct3D 8 presentation. To test the asset formats feeding that renderer, I moved to independent parsers and a viewer.
 
 I wanted a shorter feedback loop:
 
@@ -56,6 +56,9 @@ A model is a useful test because a wrong interpretation often leaves a visible r
 
 Textures provide another check. The viewer supports DDS and TGA images as well as Xbox packed texture resources. Showing the decoded image makes errors easier to recognize than reading header values alone.
 
+![DDS inspector showing the SCV texture and its header fields](/assets/img/posts/scg_img3.png)
+**Figure 1.** The SCV texture preview, with dimensions, compression, and mipmap fields above it.
+
 But a plausible preview is not enough by itself. An interpretation still needs to agree with the record layout and work across more than one example. The display supplements the structural inspection; it does not replace it.
 
 This is why the inspector and preview belong together. One shows what the parser read. The other shows what those values mean when used.
@@ -74,11 +77,14 @@ Scene records  -> Entity/model resolution -> Placed object
 ```
 
 ![Asset browser rendering the Mar Sara canyon level](/assets/img/posts/scg_img0.png)
-**Figure 1.** The Mar Sara environment displayed outside the original engine.
+**Figure 2.** The Mar Sara environment displayed outside the original engine.
 
 Bringing these pieces together tests more than whether each file opens. It tests whether references, transforms, and material relationships have been interpreted consistently.
 
 The Mar Sara canyon is a useful example: terrain and structures provide a recognizable environment, while placed objects give positions and orientations something concrete to match against.
+
+![Asset browser rendering an indoor level alongside shader and sector records](/assets/img/posts/scg_img1.png)
+**Figure 3.** An indoor level preview alongside its shader and sector records.
 
 The current viewer uses entity-type resolution to find models it knows how to place. That is not the same as reproducing the game's complete template and entity-construction path. Unresolved references and non-visual records remain useful information in the inspector.
 
@@ -91,7 +97,7 @@ In particular, a scene record can describe a script target or a trigger rather t
 An animation inspector exposes duration, bone-track information, and the keys associated with each track. Those fields let me compare the parser's output with the structure inferred from the loader.
 
 ![NAD animation inspector showing 1_1_g_Nova.nad](/assets/img/posts/scg_img2.png)
-**Figure 2.** Inspecting Nova's animation tracks rather than treating the clip as an opaque file.
+**Figure 4.** Inspecting Nova's animation tracks rather than treating the clip as an opaque file.
 
 Previewing supported animation adds another check: tracks need to correspond to the intended skeleton, and their values need to produce meaningful motion.
 
@@ -105,7 +111,13 @@ It does not reconstruct a complete cinematic. Actor animation is only one part o
 
 Scene inspection shows entity types and placement data. Material inspection exposes properties and resource names. Cutscene inspection can expose actor and event records without pretending to play the finished scene.
 
+![NSD scene inspector showing entity types, model references, and positions](/assets/img/posts/scg_img4.png)
+**Figure 5.** Scene records remain inspectable even where the model reference is unresolved.
+
 Audio banks benefit from the same approach. Listing entries and playing supported waves makes their organization easier to understand. Decoding a wave is separate from reproducing the game's cue handling, mixing, and effects.
+
+![XWB audio bank inspector showing wave entries and playback controls](/assets/img/posts/scg_img5.png)
+**Figure 6.** Wave-bank metadata and entry list, with playback controls for supported waves.
 
 For these formats, I often need a table of records more than a rendered preview.
 

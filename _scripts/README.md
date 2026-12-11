@@ -1,10 +1,10 @@
-# Image previews
+# Development scripts
 
-Gallery cards and project examples use committed WebP previews, bounded to
-960 pixels on each side without upscaling. The original images stay unchanged
-and are used for full-size views and social sharing.
+Run commands from the repository root.
 
-From the repository root:
+## Image previews
+
+Generate WebP previews (max 960 px per side, no upscaling). Originals stay unchanged.
 
 ```powershell
 python -m pip install -r _scripts\requirements.txt
@@ -12,14 +12,16 @@ python _scripts\build_previews.py
 python -B -m unittest discover -s _scripts
 ```
 
-Run the generator after changing gallery images. For a new project image,
-add its path relative to `assets/img` to `PROJECT_IMAGES` in the script.
-Commit the generated files under `assets/img/previews` with the content change.
-Pillow is only needed to regenerate previews, not to build or serve Jekyll.
+Regenerate after changing gallery images and commit `assets/img/previews`.
+For new project images, add paths relative to `assets/img` to `PROJECT_IMAGES`
+in [build_previews.py](build_previews.py).
 
-Gallery entries marked `archive: true` appear under the expandable archive.
-A `process` image, with `process_title` and `process_caption`, adds a full-size
-process view alongside its finished piece without a second thumbnail.
+## Local Jekyll preview
 
-Project writeups get a collapsible contents list when they contain at least
-four second-level headings. Other articles keep their simpler layout.
+```powershell
+bundle install
+bundle exec jekyll serve --unpublished --host localhost --port 4000
+```
+
+Open http://localhost:4000/ using HTTP. Changes rebuild automatically;
+`--unpublished` includes draft articles.

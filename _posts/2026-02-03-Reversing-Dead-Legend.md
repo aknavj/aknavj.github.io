@@ -101,9 +101,9 @@ For my own engine work, I was more interested in how NOD separated shared servic
 
 ## The Next Step
 
-Once I had an outline, the next question was how to turn it into a coherent reconstruction without pretending to understand everything below it.
+With the engine outline in place, the next step was to follow the rendering path.
 
-[Part 2]({% post_url 2026-03-31-NOD-Engine-Architecture-Deep-Dive %}) follows that work through Starev: the application boundary, staged startup, main-loop dispatch, and the subsystem interfaces left to reconstruct.
+[Part 2]({% post_url 2026-03-31-NOD-Engine-Architecture-Deep-Dive %}) traces NOD from application startup through portal visibility and world drawing to Direct3D 8 presentation, then examines its platform dependencies.
 
 [Part 3]({% post_url 2026-07-14-What-the-Data-Remembers-NOD-Engine-Part-3 %}) takes a smaller, testable piece of the problem: reading the custom asset formats in a viewer.
 
