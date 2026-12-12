@@ -1,7 +1,7 @@
 ---
 layout: article
 project: doom3
-description: "How Doom 3's submitted geometry and lights become a CUDA path-tracing scene, from GPU BVH construction to lighting and material conversion."
+description: "Replacing Doom 3's rasterizer with a CUDA path tracer: scene extraction, GPU BVH construction, material translation, and the development images that exposed the mistakes."
 image: /assets/img/posts/d3pt_pathtraced.png
 title: "Implementing a CUDA Path Tracer Inside Doom 3"
 tags: cuda path-tracing doom3 idtech4 rendering dhewm3
@@ -10,390 +10,460 @@ categories: graphics
 
 > I've wanted to do this since 2004. It turned out to be both easier and harder than I expected.
 
----
+The idea was simple: keep *Doom 3*'s world, lights, and gameplay, but replace the code that draws the frame. Built on the [dhewm3](https://dhewm3.org/) source port, my CUDA renderer takes geometry and lights from idTech 4, builds a bounding volume hierarchy on the GPU, traces rays, and presents the result through OpenGL.
 
-## Introduction
+Getting a recognizable image was the first milestone. Making that image still look like *Doom 3* was the project.
 
-This is a writeup of a GPU path tracer I built into **id Software**'s *Doom 3*, using the [dhewm3](https://dhewm3.org/) source port as a base. The renderer hooks into dhewm3's backend, takes the geometry and lights the engine submits each frame, builds a bounding volume hierarchy on the GPU, and path traces the scene instead of rasterizing it. idTech 4 was obviously never designed for any of this, which is part of why I wanted to try.
+<figure class="pt-figure">
+  <img src="{{ '/assets/img/posts/d3pt_gl_vs_cuda.png' | relative_url }}" width="2048" height="768" alt="The same Enpro doorway beneath overhead pipes, rendered by OpenGL on the left and the CUDA path tracer on the right">
+  <figcaption><strong>Two renderers, different lighting setups.</strong> Look at the wall above the door and the ceiling around the pipes. More of both is visible in the CUDA capture on the right.</figcaption>
+</figure>
 
-I first played *Doom 3* on an AMD Duron 700 MHz with a Radeon 9250, a machine I still keep in a closet. The unified per-pixel lighting and stencil shadows made a lasting impression on me, and by 2008 I was writing hobby engines against the *Doom 3* SDK. A year later I put together my first path tracer — spheres only, closely modeled on [smallpt](http://www.kevinbeason.com/smallpt/) and [tokaspt](https://github.com/JarkkoPFC/tokaspt). The code wasn't good, but it convinced me the technique was within reach.
+This article follows the **staged CUDA implementation**. Unless stated otherwise, implementation details refer to [branch 5 at commit `72c7739`](https://github.com/d3ptmark/d3ptmark/tree/72c773945127290c851ecf3ee35af65b2a8411f1). The [follow-up article]({% post_url 2026-11-28-Refactoring-Path-tracer-for-Doom3 %}) covers the shared backend, OpenCL port, and later correctness work.
 
-Combining the two had been on my list for a long time. Schied's [Q2VKPT](https://github.com/cschied/q2vkpt) showed in 2019 that real-time path tracing inside a classic id engine was practical, and *Doom 3* is arguably an even better candidate than *Quake 2*: the source is GPL, there are no baked lightmaps, and every light in the game is an explicit entity carrying position, color, radius, and projection parameters. dhewm3 adds a modern CMake build on top of that.
+**Tutorial source:** [d3ptmark/d3ptmark, CUDA development branches](https://github.com/d3ptmark/d3ptmark/tree/cu-pathtracer-5).
 
-The approach is deliberately conservative: intercept what the engine submits each frame, upload it to CUDA, build a BVH, trace, and blit the result back through OpenGL. There is no engine rewrite and no new asset pipeline — the whole thing lives in a `renderer_cuda/` directory next to the stock `renderer/`, enabled by a single CMake flag.
+> **About the captures:** These development records span different builds and lighting settings. Early experiments used ambient sky and ambient boosts absent from the original game. Sample counts and console configurations are not known for every capture, so the media are not controlled lighting comparisons, convergence tests, or timing results.
 
-<!-- TODO(timeline): 
-- **TODO date** — Scene extraction; triangles visible via the BVH debug mode.
-- **TODO date** — LBVH build and traversal working at interactive rates.
-- **TODO date** — Material conversion layer and direct lighting.
-- **TODO date** — Cook-Torrance shading, indirect bounce, soft shadows.
-- **TODO date** — Volumetric scattering and the artist-faithfulness passes.
--->
+The implementation comes down to three questions:
 
-**Source code:** [github.com/aknavj/dhewm3-cupt](https://github.com/aknavj/dhewm3-cupt)
+1. What scene data can I reuse from the engine, and what does its visibility system leave out?
+2. How can I intersect that scene efficiently on the GPU?
+3. How do I translate materials and lights authored for a different rendering model?
 
----
+## Why Doom 3?
 
-## System Architecture
+*Doom 3* is a useful candidate because it has no baked lightmaps to undo. Its placed lights already carry positions, colors, radii, and projection parameters. The source is GPL, and dhewm3 provides a modern CMake build. Schied's [Q2VKPT](https://github.com/cschied/q2vkpt) had also shown that replacing a classic id engine's renderer with a real-time path tracer was practical.
 
-dhewm3 renders a frame by calling `RB_DrawView()`, which rasterizes every visible surface. The path tracer replaces this call with `RB_CUDA_DrawView()`, which reads the same data structures but feeds them through six stages of its own. Figure 1 compares the two paths.
+There was a personal reason too. I first played *Doom 3* on an AMD Duron 700 MHz with a Radeon 9250, a machine I still keep in a closet. Its per-pixel lighting and stencil shadows stayed with me.
 
-**Figure 1.** Frame-level control flow — original GL rasterizer (left) and CUDA path tracer replacement (right).
+<details class="pt-aside">
+  <summary>Before Doom 3: my early path tracers</summary>
+  <p>By 2008 I was writing hobby engines against the Doom 3 SDK. Around 2009–2010 I was also experimenting with small sphere-based path tracers, closely following <a href="http://www.kevinbeason.com/smallpt/">smallpt</a> and <a href="https://github.com/JarkkoPFC/tokaspt">tokaspt</a>. Those experiments convinced me the technique was within reach.</p>
+  <figure class="pt-figure">
+    <img src="{{ '/assets/img/posts/d3pt_cornell-box-2010.png' | relative_url }}" width="960" height="540" loading="lazy" alt="An early Cornell-box-style render with red and green walls, a ceiling light, and two reflective spheres">
+    <figcaption><strong>Around 2010.</strong> One of my early path-tracing approaches, long before the Doom 3 integration. Look for the colored walls reflected in the spheres and the repeated ceiling-light reflections.</figcaption>
+  </figure>
+</details>
 
-```
- DOOM 3 FRAME                              CUDA PATH TRACER
- ===========================               ===========================
+<details class="pt-aside" id="six-development-snapshots" markdown="1">
+  <summary>The development snapshots and source branches</summary>
 
- idSession::Frame()
-       |
-       v
- idRenderWorld::
-   GenerateAllInteractions()
-       |
-       v
- idRenderBackend::
-   ExecuteBackEnd()
-       |
-       v
- +---RB_DrawView()---+                     RB_CUDA_DrawView()
- |  (GL rasterizer)  | --- replaced by --->       |
- |                    |                     +------+------+
- | for each drawSurf  |                     |             |
- |   GL_DrawElements  |                  iterate       iterate
- | for each light     |                  drawSurfs     viewLights
- |   stencil shadows  |                     |             |
- |   light pass       |                     v             v
- +--------------------+               AddTriangle()  AddLight()
-       |                              GetOrSetMaterial()
-       v                                    |
- GL SwapBuffers                             v
-                                      EndFrame()
-                                        | cudaMemcpy --> device
-                                        | build LBVH
-                                        v
-                                      RenderView()
-                                        | primary rays
-                                        | BVH traversal
-                                        | material eval
-                                        | direct light + shadows
-                                        | indirect bounce
-                                        v
-                                      ToneMap()
-                                        | HDR --> LDR
-                                        v
-                                      CopyToBackbuffer()
-                                        | cudaMemcpy --> host
-                                        v
-                                      glDrawPixels()
-                                        |
-                                        v
-                                      [screen]
-```
+I built up the backend, intersections, acceleration, textures, and lighting in separate steps:
 
-**Scene extraction.** The first stage walks `backEnd.viewDef->drawSurfs` — the same list the GL renderer would consume — and copies vertex positions, normals, tangents, UVs, and indices into flat arrays. Entity transforms are baked into world space on the CPU. Materials are sourced from idTech 4's `idMaterial` shader stages and flattened into a `cudaMaterial_t` struct. Lights are extracted from `backEnd.viewDef->viewLights`, with point, directional, and projected types mapped to a unified `cudaLight_t`.
-
-**GPU upload.** Scene data is transferred to device memory with `cudaMemcpy`. Materials and textures are pointer-cached across frames, so only new entries get uploaded. Lights are rebuilt every frame because they animate.
-
-**BVH construction.** A Linear BVH is built entirely on the GPU using the Karras (2012) algorithm — four custom kernels plus a Thrust radix sort. This is detailed in the Acceleration Structure section.
-
-**Path tracing.** One thread per pixel, launched in 16×16 tiles. Each thread fires a primary ray with sub-pixel jitter, traverses the BVH, evaluates materials, samples direct lighting, and optionally bounces for indirect illumination. Results accumulate into a `float4` HDR framebuffer. Listing 1 shows the core of the per-pixel kernel — primary ray generation through the bounce loop.
-
-**Listing 1.** Per-pixel path tracing with sub-pixel jitter and iterative bounce evaluation.
-
-```cuda
-// per-pixel RNG seeded from pixel position + frame index
-unsigned long long pixelSeed =
-    (unsigned long long)(y * width + x) * 1000003ULL
-    + (unsigned long long)frameIndex * 999983ULL;
-curandState randState;
-curand_init(pixelSeed, 0, 0, &randState);
-
-for (int sample = 0; sample < samplesPerPixel; sample++) {
-    // primary ray with sub-pixel jitter
-    float jitterX = curand_uniform(&randState) - 0.5f;
-    float jitterY = curand_uniform(&randState) - 0.5f;
-    float u = ((float)(x) + 0.5f + jitterX) / (float)width  * 2.0f - 1.0f;
-    float v = ((float)(y) + 0.5f + jitterY) / (float)height * 2.0f - 1.0f;
-
-    cudaRay_t ray;
-    ray.origin    = cameraPos;
-    ray.direction = normalize(cameraForward
-                   + u * cameraRight * tanHalfFovX
-                   + v * cameraUp    * tanHalfFovY);
-
-    float pathThroughput[3] = { 1, 1, 1 };
-    float pathRadiance[3]   = { 0, 0, 0 };
-
-    for (int iteration = 0; iteration < maxPasses && depth < maxDepth;
-         iteration++) {
-        cudaHitInfo_t hitInfo;
-        if (!IntersectBVH(ray, vertices, triangles, bvhNodes,
-                          triIndices, materials, hitInfo)) {
-            // sky or miss — accumulate and break
-            break;
-        }
-        // evaluate material, sample direct light, bounce...
-    }
-}
-```
-
-The outer `sample` loop runs the configured samples-per-pixel count. The inner `iteration` loop handles both bounces and transparent passes — alpha-tested surfaces, decals, and glass don't increment the bounce depth, so a ray can pass through many transparent layers before it spends a bounce.
-
-**Tone mapping.** A post-processing kernel converts HDR to LDR using one of three selectable operators — Reinhard, ACES, or Uncharted 2 — followed by gamma correction.
-
-**Blit.** The final pixel buffer is copied back to host memory and drawn with `glDrawPixels`. There is no GL-CUDA interop yet; this was the simplest output path to get working, and it has stayed in place longer than it probably deserves to.
-
-The renderer exposes eight selectable visualization modes via the `r_cuMode` CVar, each isolating a different pipeline stage. Figures 2 through 7 show the same frame rendered across these modes.
-
-![r_cuMode 1 — BVH debug: ray cast with random per-triangle coloring](/assets/img/posts/d3pt_bhvdebug.png)
-**Figure 2.** `r_cuMode 1` — BVH traversal debug visualization with random per-triangle coloring.
-
-![r_cuMode 4 — Albedo texture](/assets/img/posts/d3pt_albedo.png)
-**Figure 3.** `r_cuMode 4` — Albedo texture output.
-
-![r_cuMode 5 — Normal map visualization](/assets/img/posts/d3pt_normal.png)
-**Figure 4.** `r_cuMode 5` — Normal map visualization.
-
-![r_cuMode 6 — Specular map visualization](/assets/img/posts/d3pt_specular.png)
-**Figure 5.** `r_cuMode 6` — Specular map visualization.
-
-![r_cuMode 7 — Whitted ray tracing: direct lighting, Blinn-Phong specular, mirror reflections](/assets/img/posts/d3pt_raytraced.png)
-**Figure 6.** `r_cuMode 7` — Whitted-style ray tracing with direct lighting, Blinn-Phong specular, and mirror reflections.
-
-![r_cuMode 0 — Full PBR path tracing (converged, ~32 frames accumulated)](/assets/img/posts/d3pt_pathtraced.png)
-**Figure 7.** `r_cuMode 0` — Full PBR path tracing, converged at approximately 32 accumulated frames.
-
----
-
-## Acceleration Structure
-
-*Doom 3* levels run to a few hundred thousand triangles. This version rebuilds a single BVH every frame to include moving entities. My CPU build and upload path was too slow for that, so I moved construction to the GPU, following Karras's 2012 paper. It breaks down into five phases — four custom kernels, plus a sort delegated to Thrust.
-
-**Morton codes.** Each triangle's centroid is normalized to $[0, 1]$ within the scene's axis-aligned bounding box and encoded into a 30-bit Morton code — 10 bits per axis, interleaved via `expandBits`. This maps three-dimensional spatial proximity to a one-dimensional sort key along a space-filling Z-curve.
-
-**Radix sort.** Thrust's `sort_by_key` sorts the Morton codes and their associated triangle indices in parallel. This is the most expensive phase. In this implementation, I synchronize the build stream before running the sort on the default stream. I considered a custom radix sort but kept Thrust while getting the builder working.
-
-**Radix tree.** An internal node kernel determines the split position for each node using the delta function — `__clz` applied to XOR'd Morton codes, with index-based tiebreaking for duplicates. Each internal node receives left and right child pointers. Parent pointers are stored for the subsequent bottom-up pass.
-
-**Leaf init.** A separate kernel writes leaf nodes containing per-triangle bounding boxes, epsilon-padded to prevent grazing-ray intersection misses.
-
-**Bottom-up AABBs.** Starting from every leaf, each thread walks up the parent chain. An atomic counter per internal node ensures that the second child to arrive computes the union AABB while the first child exits immediately. Each internal node's bounds are therefore computed once, after both children are ready.
-
-The custom kernels run on a dedicated CUDA stream. The handoff to the default-stream sort leaves a host-side stall in this version of the build pipeline.
-
-**Traversal.** At render time, each thread performs a stack-based BVH walk with front-to-back child ordering. The thread maintains a 128-entry local stack and pushes the nearer child last so it is popped first. Listing 2 shows the traversal loop.
-
-**Listing 2.** Stack-based BVH traversal with front-to-back ordering.
-
-```cuda
-int stack[128];
-int stackPtr = 0;
-stack[stackPtr++] = 0;  // root
-
-while (stackPtr > 0 && stackPtr < 128) {
-    int nodeIndex = stack[--stackPtr];
-    const cudaBVHNode_t& node = nodes[nodeIndex];
-
-    // slab test against node AABB
-    float tmin = ray.tMin;
-    float tmax = foundHit ? hitInfo.t : ray.tMax;
-    for (int i = 0; i < 3; i++) {
-        float invD = 1.0f / ray.direction[i];
-        float t0 = (node.bounds[i] - ray.origin[i]) * invD;
-        float t1 = (node.bounds[i + 3] - ray.origin[i]) * invD;
-        if (invD < 0.0f) { float tmp = t0; t0 = t1; t1 = tmp; }
-        tmin = fmaxf(tmin, t0);
-        tmax = fminf(tmax, t1);
-        if (tmax <= tmin) goto skip_node;
-    }
-
-    if (node.leftChild == -1) {
-        // leaf — test triangles
-        for (int i = node.firstPrimitive;
-             i < node.firstPrimitive + node.primitiveCount; i++) {
-            if (IntersectTriangle(ray, vertices, triangles[triIndices[i]],
-                                  materials, hitInfo)) {
-                hitInfo.triangleIndex = triIndices[i];
-                foundHit = true;
-            }
-        }
-    } else {
-        // push children — nearer child on top
-        float leftDot  = dot(leftNode.center  - ray.origin, ray.direction);
-        float rightDot = dot(rightNode.center - ray.origin, ray.direction);
-        if (leftDot < rightDot) {
-            stack[stackPtr++] = node.rightChild;  // far
-            stack[stackPtr++] = node.leftChild;   // near (popped first)
-        } else {
-            stack[stackPtr++] = node.leftChild;
-            stack[stackPtr++] = node.rightChild;
-        }
-    }
-    skip_node:;
-}
-```
-
-Front-to-back ordering lets early hits tighten `tmax` quickly, which prunes large subtrees before any triangle test runs. In my measurements this roughly halved traversal cost compared to pushing children in arbitrary order — about what you'd expect in *Doom 3*'s heavily occluded interiors.
-
----
-
-## Material Conversion
-
-I underestimated the material system badly. *Doom 3*'s `idMaterial` isn't a texture-per-surface mapping — it's a multi-stage shader pipeline where a single material can declare bump, diffuse, specular, and ambient interaction stages, blend modes, alpha tests, vertex colors, and animated texture registers. The path tracer wants something much flatter: albedo, normal, roughness, metallic, and a handful of behavioral flags. So there is a conversion layer that walks each material's stages and extracts whatever it can make sense of.
-
-**Diffuse stages** are the easy case: one albedo texture, one color multiplier.
-
-**Bump stages** provide normal maps. *Doom 3* uses the RXGB encoding — the X component occupies the alpha channel, Y green, Z blue. The kernel reconstructs tangent-space normals accordingly. When the tangent frame is degenerate, the kernel fabricates an orthonormal basis from the geometric surface normal.
-
-**Specular stages** provide a specular intensity map. Roughness and metallic are derived heuristically from specular luminance — brighter specular means lower roughness and more metallic weight. Any PBR artist would wince at this, and fairly. But the goal here is reproducing how *Doom 3*'s surfaces were meant to look, not authoring correct PBR data, and the heuristic gets the visual weight right for most of the game's materials.
-
-Beyond the stages, the coverage type sets alpha test thresholds for perforated materials (grates, fences) and blend modes for glass and additive particles. Emission is inferred: materials with no interaction stages — light panels, screens, GUI surfaces — are treated as emissive. Vertex colors pass through for particles and decals, and texture transforms (scale, rotate, scroll) are read from shader registers and applied during UV computation.
-
-Materials are pointer-cached using an `idHashIndex` keyed on the `idMaterial` pointer. A material is converted once and reused across frames until a texture overflow forces a full cache flush.
-
----
-
-## Shading Model
-
-The shading model is a Cook-Torrance microfacet BRDF with the GGX distribution, following the approach Karis described for Unreal Engine 4 in 2013. It consumes the albedo, roughness, and metallic values produced by the material conversion. Those parameters let me tune the scratched metal and painted concrete without writing a separate shading model for each.
-
-**Normal distribution function.** The GGX (Trowbridge-Reitz) distribution defines the microfacet orientation probability:
-
-$$D(\mathbf{h}) = \frac{\alpha^2}{\pi\left((\mathbf{n} \cdot \mathbf{h})^2(\alpha^2 - 1) + 1\right)^2} \tag{1}$$
-
-where $\alpha$ is the roughness parameter and $\mathbf{h}$ is the half-vector. GGX has heavier tails than Blinn-Phong, so specular highlights stay broad at grazing angles — which is most of what makes *Doom 3*'s metal floors look wet under the base's overhead lights.
-
-**Geometry term.** Smith's method with the Schlick-GGX approximation accounts for microfacet self-shadowing and masking:
-
-$$G(\mathbf{n}, \mathbf{v}, \mathbf{l}) = G_1(\mathbf{n} \cdot \mathbf{v}) \cdot G_1(\mathbf{n} \cdot \mathbf{l}) \tag{2}$$
-
-This is what keeps rough surfaces from blowing out at steep viewing angles.
-
-**Fresnel term.** The Schlick approximation models reflectance variation with viewing angle:
-
-$$F(\theta) = F_0 + (1 - F_0)(1 - \cos\theta)^5 \tag{3}$$
-
-The diffuse component uses energy-conserving Lambertian reflectance: $k_d = (1 - F)(1 - \text{metallic})$, scaled by $\frac{\text{albedo}}{\pi}$. Metallic surfaces receive no diffuse contribution — all color is carried through specular reflection.
-
-**Specular correction.** One detail here cost me about a week. *Doom 3*'s interaction shaders double the specular term — literally `result = diffuse + specular * 2` — and every surface in the game was tuned against that. My physically correct evaluation produced frames where the math checked out and every metal surface looked dead. The fix is a CVar, `r_cuSpecularBoost`, defaulting to 2.0×. It matches what the artists saw, not what the textbook says, and I consider that the right call.
-
----
-
-## Light Evaluation
-
-idTech 4 defines three light types: point, parallel (directional), and projected (spotlight with a texture frustum). All three are extracted from the engine's `viewLight_t` list each frame and evaluated during path tracing.
-
-**Point lights.** Attenuation follows a windowed quadratic function using *Doom 3*'s axis-aligned light radius as the falloff boundary:
-
-$$A(d) = \left(1 - \left(\frac{d}{r}\right)^2\right)^2 \tag{4}$$
-
-This falls off smoothly to zero at the radius boundary, avoiding both a hard cutoff and the inverse-square singularity at $d = 0$.
-
-**Projected lights.** Each projected light carries four frustum planes (`lightProject[4]`) that define a textured light volume. The tracer evaluates these planes to get UV coordinates within the projection, samples the light texture there, and applies a falloff gradient along the frustum depth. Cone angle and edge softness come out of the frustum geometry. I got this wrong several times before it stabilized, and the failure mode is always the same: every spotlight in the game turns into a featureless white cone.
-
-**Direct light sampling.** For each shading point, shadow rays are cast toward up to `r_cuMaxLightSamples` randomly selected lights, weighted by $\frac{N_{\text{lights}}}{N_{\text{samples}}}$ to maintain an unbiased estimator. The shadow test is transparency-aware: it walks through alpha-tested, transmissive, and blended surfaces, attenuating the shadow ray per-material rather than treating every intersection as fully opaque. This produces correct shadows through chain-link fences, tinted glass, and particle effects.
-
-**Soft shadows** come from jittering the light sample position within the light's spatial extent — point lights within their `lightRadius3` bounds, spotlights along their right and up axes. The jitter scale is exposed as `r_cuSoftShadowScale`.
-
-**Indirect illumination.** A single-bounce GI pass fires one cosine-weighted hemisphere sample from the primary hit point. The indirect ray walks through transparent surfaces (up to four steps) until it hits something opaque, evaluates direct lighting there — shadow test included — and returns that as incident radiance. The bounce fires at a configurable probability (`r_cuIndirectProb`). This one bounce does a lot of work: it supplies the ambient light that makes *Doom 3*'s corridors read as connected spaces rather than isolated pools of light. Seeing light bleed around a door frame that the original renderer leaves pitch black was the moment I stopped doubting the approach.
-
----
-
-## Volumetric Scattering
-
-I'll admit this feature started with an image I wanted to see: a flashlight beam scattering through a dark *Doom 3* corridor. I added ray-marched scattering even though I knew it would be expensive.
-
-The kernel ray-marches from the camera to the first surface hit. At each step it casts a shadow ray toward the light, computes distance attenuation, evaluates a Henyey-Greenstein phase function for directional scattering, and accumulates in-scattered radiance weighted by Beer's law transmittance. Spotlights get a minimum forward scattering bias ($g \geq 0.7$) so their beams read as cones instead of dissolving into fog.
-
-Projected light textures are sampled during the march too, so a light with a colored gel tints the medium it passes through, not just the surfaces it lands on. It is the single most expensive feature in the renderer. I have no plans to remove it.
-
-<!-- TODO(figure): volumetric scattering screenshot — flashlight or spotlight beam in a dark corridor. Better image than filename: /assets/img/posts/d3pt_volumetric.png
-![Volumetric scattering — spotlight beam through participating medium](/assets/img/posts/d3pt_volumetric.png)
-**Figure 8.** Ray-marched volumetric scattering with Henyey-Greenstein phase function — TODO: describe scene/map shown.
--->
-
----
-
-## Artist-Faithful Rendering
-
-The path tracing math is the well-documented part of this project. The harder problem was making the result look like *Doom 3* — not a generic PBR renderer that happens to load *Doom 3* assets, but the actual game, with its artistic decisions intact.
-
-**No ambient fill.** The tracer uses the placed lights without an environment map or a constant ambient term. Unlit surfaces stay dark unless they receive indirect or emissive contributions. I wanted to keep that contrast rather than brighten every corridor with a hemispheric ambient term.
-
-**Blend-mode classification per hit.** The original renderer handles alpha-tested grates, additive particles, modulate-blended decals, and translucent glass through draw-order blending. A path tracer has no draw order, so each intersection gets classified instead: pass-through (attenuate throughput), additive (add energy), modulate (multiply throughput), or bounce. Transparent classifications don't consume bounce budget, so a ray can traverse twenty decal layers as one logical bounce. Opaque `noShadows` decals — blood splatters, bullet marks — need their own special case: light the decal, composite it over the throughput, and continue the ray. Before I added this classification, every decal in the game was an opaque wall.
-
-The guiding rule throughout: match what the original renderer *did*, not what a physically based renderer *should* do. The artists at **id Software** tuned every surface against a specific rendering architecture, and none of those assumptions transfer automatically. The interesting design constraint was honoring them while adding the things the original couldn't do — soft shadows, indirect light, volumetrics.
-
----
-
-## Limitations and Runtime Characteristics
-
-This is an interactive path tracer for a game engine, not a production renderer, and the design reflects that at every level.
-
-**One-bounce indirect illumination.** The GI pass takes a single hemisphere sample at the primary hit and evaluates direct lighting wherever it lands. There is no recursive multi-bounce GI, no photon mapping, no irradiance caching. One bounce gave me the corridor fill I wanted without the cost of tracing further bounces.
-
-**Cosine-weighted hemisphere sampling.** Bounce directions are drawn proportional to $\cos\theta$. There is no BRDF importance sampling and no multiple importance sampling, so this sampling strategy is poorly suited to sharp glossy lobes. I kept one sampling strategy and one PDF for implementation simplicity, at the cost of slower convergence.
-
-All computation is RGB, with no spectral dispersion. The shading model has no subsurface scattering for skin or wax, and this implementation does not reproduce caustics. I focused on the metal corridors and concrete, although those omissions limit which materials and lighting effects it can reproduce.
-
-**No denoiser.** Noise is handled by brute-force temporal accumulation: each frame adds into a persistent HDR buffer, the tone mapper divides by the accumulated frame count, and camera movement resets everything. At 4 SPP the first frame is grainy but legible, direct lighting cleans up after about 50 frames, and soft shadows take a few hundred. Russian roulette terminates low-energy paths with the usual inverse-probability compensation, and a firefly clamp keeps single hot samples from dominating a pixel's average.
-
-Scene capacity is fixed at compile time — 1M triangles, 2K textures, 512 lights, 2M BVH nodes, all `cudaMalloc`'d once at startup. Transparency-aware shadow rays give up after 8 surfaces. Every pixel gets the same SPP regardless of local variance. Larger scenes or deeper transparency stacks would need different limits or allocation strategies.
-
-**Runtime configuration.** Everything is gated behind a CMake flag (`-DCUDA_PATHTRACER=ON`) and a runtime CVar (`r_cuDraw 1`); with the flag off, dhewm3 builds and runs its stock OpenGL renderer unmodified. Around 50 CVars expose SPP, bounce depth, Russian roulette thresholds, soft shadow scale, fog density, tone mapping operator, and so on — all adjustable from the *Doom 3* console mid-game, which made tuning far less painful than recompiling would have been. The default render scale is 0.5×; a useful performance comparison still needs a named GPU, scene, resolution, and sample budget.
-
-<!-- TODO(performance): measure and replace the vague claim above. For eg. table — one representative map (e.g. mars_city1), noting GPU model:
-
-| Metric | Value |
+| Branch | What the code establishes |
 |---|---|
-| GPU | TODO (e.g. RTX 3080) |
-| Resolution / render scale | TODO (e.g. 1920×1080 @ 0.5×) |
-| Triangles (typical view) | TODO |
-| LBVH build | TODO ms |
-| Trace + shade (1 SPP, direct only) | TODO ms |
-| Trace + shade (4 SPP + GI + volumetrics) | TODO ms |
-| Readback + blit | TODO ms |
--->
+| [0 — CUDA backend](https://github.com/d3ptmark/d3ptmark/tree/cu-backend-0) | A CUDA kernel writes procedural RGB noise into the framebuffer. This proves the compute-to-display path; it does not trace scene geometry. |
+| [1 — Triangle rendering](https://github.com/d3ptmark/d3ptmark/tree/cu-draw-tris-1) | Camera rays test every submitted triangle using Möller–Trumbore intersection. Hits receive deterministic per-triangle debug colors. |
+| [2 — BVH](https://github.com/d3ptmark/d3ptmark/tree/cu-draw-bvh-2) | A CPU-built, 12-bin surface-area-heuristic BVH replaces the brute-force search in the accelerated path. The GPU traverses the uploaded tree. |
+| [3 — Textured shading](https://github.com/d3ptmark/d3ptmark/tree/cu-draw-shading-3) | Barycentric interpolation supplies normals and UVs for texture lookup. A fixed light direction and a constant ambient term make the textured geometry readable before using the game's light setup. |
+| [4 — Scene lights and material stages](https://github.com/d3ptmark/d3ptmark/tree/cu-draw-shading-lights-4) | Extracted lights and expanded material handling feed ray-traced shading. This branch also already contains an early multi-bounce path kernel with a synthetic sky gradient. |
+| [5 — Path tracer](https://github.com/d3ptmark/d3ptmark/tree/cu-pathtracer-5) | The fuller PBR path tracer adds GPU LBVH construction, configurable sampling and accumulation, transparency handling, volumetrics, and capture tools. Sky intensity defaults to zero, and the path kernel has no global ambient fill. |
 
-I can walk through *Doom 3* with the renderer, but I haven't supplied the timings needed to characterize its performance here. The missing features above aren't all planned additions; several would require substantial changes to the kernel.
+The branches are cumulative snapshots. Branch 4 already traces paths; branch 5 expands the path tracer and adds the GPU builder and capture tools described below.
 
----
+</details>
 
-## Discussion
+## Replacing One Backend Call
 
-Most of the difficult bugs in this project shared a trait: the renderer kept producing images, and the images were wrong in ways I could only detect by A/B comparison against the GL backend. Three examples stayed with me.
+The integration is deliberately conservative. The CUDA code lives in `renderer_cuda/` beside the stock renderer. At the backend handoff, `RB_CUDA_DrawView()` takes the place of `RB_DrawView()`. Gameplay and the engine's scene submission stay in place.
 
-**Specular energy loss.** Early builds rendered physically plausible frames in which every metal surface looked matte. The Cook-Torrance code was correct; the problem was the 2× specular multiplier described earlier, hiding in the original interaction shaders. What made this bug nasty is that the broken output didn't look broken — it looked conservative. Only a side-by-side of the same brushed-steel panel under both renderers made it obvious. Correct math producing wrong pictures because the data was authored against different math turned out to be the recurring theme of the whole project.
+```text
+                  engine submits a view
+                           |
+             +-------------+-------------+
+             |                           |
+        RB_DrawView()            RB_CUDA_DrawView()
+             |                           |
+      rasterize surfaces          flatten scene data       CPU
+      stencil shadow volumes              |
+      accumulate light passes      upload to device
+             |                           |
+             |                      build LBVH             GPU
+             |                           |
+             |                   trace + shade + accumulate
+             |                           |
+             |                   tone map HDR to RGBA8
+             |                           |
+             |                    read back pixels         CPU
+             |                           |
+             +-----------> OpenGL presentation
+```
 
-<!-- TODO(figure): GL vs CUDA side-by-side comparison — same viewpoint, stock renderer left, path tracer right. Ideally the brushed-steel panel referenced above. Similar to filename: /assets/img/posts/d3pt_gl_vs_cuda.png
-![Side-by-side comparison — original GL renderer (left) and CUDA path tracer (right)](/assets/img/posts/d3pt_gl_vs_cuda.png)
-**Figure 9.** The same viewpoint under the stock GL renderer (left) and the path tracer (right) — TODO: describe map and what to look for.
--->
+The important boundary is not “OpenGL versus CUDA everywhere.” OpenGL still presents the image. What changes is how the pixels are computed.
 
-**Tangent frame degeneracy.** Some func_static entities — pipes and trim geometry, mostly — rendered with inverted or scrambled normals. I spent three days assuming a BVH intersection bug, because dark splotches on curved surfaces look like an intersection bug. The actual cause was in the assets: some meshes ship with zero-length or collinear tangent/bitangent pairs, which the GL renderer tolerates because it derives tangent space differently. Once diagnosed, the fix was one function — detect the degenerate frame, build an orthonormal basis from the geometric normal instead.
+| Stage | Work in the CUDA path |
+|---|---|
+| Extract | Flatten submitted surfaces, evaluated materials, and lights |
+| Upload | Copy scene arrays; reuse cached textures and materials |
+| Build | Construct a linear BVH over the current triangles |
+| Trace | Generate primary rays, evaluate hits, cast shadow and bounce rays |
+| Accumulate | Add sample estimates to a persistent HDR buffer |
+| Present | Tone map, copy back to the CPU, and draw with `glDrawPixels` |
 
-**Projected light UV precision.** The `lightProject[4]` planes produce UV coordinates through four dot products, and floating-point error in the frustum depth calculation showed up as hard banding rings in what should have been smooth spotlight falloff. The GL renderer never hit this because its stencil-and-blend pipeline never evaluates the projection as a continuous function. Normalizing the depth interpolation and adding an epsilon floor fixed it.
+That last readback is a compromise, not a feature. There is no GL–CUDA interop in this version.
 
-In each case, the assets depended on behavior in the original renderer that I had missed. Comparing the same view in both backends helped me find those assumptions.
+<details class="pt-aside">
+  <summary>Early in-game tests with experimental ambient lighting</summary>
+  <figure class="pt-figure">
+    <img src="{{ '/assets/img/posts/d3pt_early-development.png' | relative_url }}" width="2044" height="766" loading="lazy" alt="A Doom 3 doorway in OpenGL beside a pale, grainy path-tracing experiment using ambient sky and boosted ambient lighting">
+    <figcaption><strong>Ambient-lighting experiment.</strong> Compare the door frame and first-person model across both halves. On the right, broad ambient illumination lifts the dark areas while sampling noise remains visible.</figcaption>
+  </figure>
+  <figure class="video-embed">
+    <video controls playsinline preload="none" width="960" height="720" poster="{{ '/assets/img/posts/d3pt_early-ingame-poster.jpg' | relative_url }}" aria-label="Early in-game CUDA rendering test" aria-describedby="d3pt-early-ingame-caption">
+      <source src="{{ '/assets/video/posts/d3pt/d3-cu-early-ingame-rendering-test.mp4' | relative_url }}" type="video/mp4">
+      <a href="{{ '/assets/video/posts/d3pt/d3-cu-early-ingame-rendering-test.mp4' | relative_url }}">Watch the early in-game rendering test (MP4).</a>
+    </video>
+    <figcaption id="d3pt-early-ingame-caption"><strong>Early in-game lighting experiment.</strong> Follow the doors and corridors as the camera moves through the broadly lit interior. Silent recording, about 1 minute 50 seconds.</figcaption>
+  </figure>
+</details>
 
----
+## Feeding the Tracer a Scene
 
-## Future Work
+The scene extractor walks `backEnd.viewDef->drawSurfs`, copying positions, normals, tangents, UVs, and indices into flat arrays. Entity transforms are baked into world space on the CPU. Materials are flattened from `idMaterial` stages into `cudaMaterial_t`; `viewLights` become `cudaLight_t` entries for point, parallel, and projected lights.
 
-The immediate plan is an OpenCL port. The project is currently locked to NVIDIA hardware, which limits both who can run it and what I can test against. I expect to reuse the kernel structure, BVH layout, and material pipeline, while replacing CUDA's launch syntax, allocation APIs, and intrinsics. Thrust's `sort_by_key` would also need a replacement, such as a custom radix sort or something like CLRadixSort.
+Those are convenient inputs, but they are **the engine's submitted view, not necessarily the complete world**.
 
-After that, I'd like to try a two-level acceleration structure so static geometry stops being rebuilt every frame, GL interop to remove the `glDrawPixels` round trip, and better importance sampling. I'd need to compare both timings and images: sampling changes can affect noise and convergence as well as frame time.
+The potentially visible set (PVS), portal visibility, and other culling decisions exist to reduce rasterization work. A surface that the primary camera does not need can still block a shadow ray or appear in a reflection. No intersection algorithm can recover a triangle that never entered its BVH.
 
----
+```text
+camera ----> visible floor ----> bounce toward an off-screen wall
+                  |                         |
+            in drawSurfs             absent from drawSurfs?
+                                            |
+                                 the BVH cannot intersect it
+```
+
+<figure class="video-embed">
+  <video controls playsinline preload="none" width="960" height="720" poster="{{ '/assets/img/posts/d3pt_pvs-bvh-poster.jpg' | relative_url }}" aria-label="Early PVS-to-BVH geometry feed issue" aria-describedby="d3pt-pvs-bvh-caption">
+    <source src="{{ '/assets/video/posts/d3pt/d3-cu-pvs-to-bvh-feed-issue.mp4' | relative_url }}" type="video/mp4">
+    <a href="{{ '/assets/video/posts/d3pt/d3-cu-pvs-to-bvh-feed-issue.mp4' | relative_url }}">Watch the PVS-to-BVH feed issue (MP4).</a>
+  </video>
+  <figcaption id="d3pt-pvs-bvh-caption"><strong>A geometry-feed failure in Enpro.</strong> After the loading screen, watch the pale gaps between pieces of the level as the camera turns. This early PVS-to-BVH issue illustrates missing scene coverage, not an intended debug style. Silent recording, about 25 seconds.</figcaption>
+</figure>
+
+This is a limit of the integration strategy: reusing the draw list gets a renderer running quickly, but complete secondary-ray visibility requires a broader scene representation.
+
+## Building and Traversing the GPU BVH
+
+Testing every ray against every triangle quickly becomes impractical. A bounding volume hierarchy groups triangles under axis-aligned bounding boxes (AABBs). If a ray misses a parent box, it can skip every triangle below it.
+
+The first acceleration milestone, [branch 2's builder](https://github.com/d3ptmark/d3ptmark/blob/40c3ea858da410f704483428ad0e1c9561d90539/neo/renderer_cuda/cu_renderer_bvh.cpp#L73), runs on the CPU. It evaluates candidate splits using 12 spatial bins per axis and a surface-area heuristic, then uploads the tree for GPU traversal. This establishes accelerated intersections before introducing a GPU builder.
+
+By branch 5, the [builder has moved to a GPU LBVH](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/cu_renderer_lbvh.cu#L285). It still rebuilds one tree each frame so moving entities can participate. Construction follows Karras's 2012 linear-BVH approach:
+
+```text
+triangle centroids
+       |
+normalize within scene bounds
+       |
+interleave x/y/z bits -> 30-bit Morton keys
+       |
+sort keys + triangle indices       Thrust sort_by_key
+       |
+shared key prefixes -> radix tree
+       |
+triangle bounds -> leaf nodes
+       |
+union child bounds upward -> complete BVH
+```
+
+Morton keys put nearby centroids near one another in a one-dimensional ordering. Each internal node finds a range and split from shared key prefixes, with an index tiebreaker for duplicate keys. Leaf boxes are epsilon-padded; a bottom-up pass combines them. The second child to signal completion triggers its parent's bounds calculation.
+
+The main build path uses four custom kernels and a Thrust sort. Scene bounds are still computed on the CPU. The custom GPU work runs on a dedicated stream, but the sort uses the default stream with synchronization around it. “Built on the GPU” therefore does not mean “every preparation step is on the GPU” or “no host-side stalls.”
+
+### Rejecting a Box Before Testing Its Triangles
+
+A ray is $\mathbf{r}(t)=\mathbf{o}+t\mathbf{d}$. For a box with minimum corner $\mathbf{b}^{-}$ and maximum corner $\mathbf{b}^{+}$, each nonparallel axis gives an interval:
+
+$$
+t_a^-=\min\left(\frac{b_a^- - o_a}{d_a},\frac{b_a^+ - o_a}{d_a}\right),
+\qquad
+t_a^+=\max\left(\frac{b_a^- - o_a}{d_a},\frac{b_a^+ - o_a}{d_a}\right).
+$$
+
+The slab intervals must overlap the ray's valid distance range:
+
+$$
+\max\left(t_{\min},\max_a t_a^-\right)
+\leq
+\min\left(t_{\mathrm{closest}},\min_a t_a^+\right).
+$$
+
+For a parallel axis, test whether the ray origin lies inside that slab instead of dividing by zero. Once a triangle is hit, its distance tightens $t_{\mathrm{closest}}$, allowing more boxes to be rejected.
+
+{% include d3pt-bvh-demo.html %}
+
+The CUDA traversal uses a 128-entry stack. It estimates near/far order by projecting child-box centers onto the ray direction, then pushes the estimated farther child first so the nearer child is popped first. This is a useful heuristic, **not an exact ordering by box entry distance**.
+
+The traversal idea, stripped of storage and overflow handling, is:
+
+```text
+push root
+while work remains:
+    pop node
+    if box misses the ray before the closest hit: continue
+    if leaf: test triangles and tighten the closest hit
+    else: push estimated far child, then estimated near child
+```
+
+<figure class="pt-figure">
+  <img src="{{ '/assets/img/posts/d3pt_bhvdebug.png' | relative_url }}" width="1024" height="770" loading="lazy" alt="Doom 3 geometry rendered with random per-triangle colors in the BVH traversal debug mode">
+  <figcaption><strong>Debug geometry before debugging light.</strong> <code>r_cuMode 1</code> colors triangles independently. Look for continuous silhouettes and intact surfaces; material appearance is deliberately irrelevant here. Missing geometry in this view points upstream of the BRDF.</figcaption>
+</figure>
+
+## Translating Materials, Not Just Textures
+
+I underestimated this part. A Doom 3 material is a multi-stage program, not a single texture assignment. It can contain interaction stages, blend operations, alpha tests, vertex colors, and animated shader registers. The tracer wants a much flatter description.
+
+| Engine input | Tracer interpretation | What to inspect |
+|---|---|---|
+| Diffuse stage | Albedo texture and color multiplier | Does the base color survive without lighting? |
+| Bump stage | Tangent-space normal map | Are curved surfaces continuous, without flipped patches? |
+| Specular stage | Specular tint plus heuristic roughness/metallic values | Do painted and bare metal retain different visual weight? |
+| Coverage and blend state | Cutout, transmission, additive, or modulate behavior | Do grates have holes? Do decals remain overlays? |
+| Non-interaction stages | Emissive contribution where appropriate | Do screens and light panels remain visible? |
+
+The roughness/metallic conversion is a heuristic, not recovered physical data. These textures were authored for idTech 4's interaction shaders. Deriving physically meaningful PBR parameters from specular luminance alone is not possible.
+
+For RXGB-compressed normal maps, X comes from alpha rather than red. That channel reconstruction is separate from the tangent-frame problem: some meshes have zero-length or collinear tangent vectors. A fallback orthonormal basis from the geometric normal prevents those frames from producing scrambled shading.
+
+Texture scale, rotation, and scrolling are read from shader registers. Branch 5's [material cache](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/cu_renderer_material.cpp#L13) is keyed by the `idMaterial` pointer. That is fast, but declaration identity is not the same as evaluated per-draw state; the [later material refactor]({% post_url 2026-11-28-Refactoring-Path-tracer-for-Doom3 %}#translating-a-draw-not-just-a-material-name) addresses that distinction.
+
+<div class="pt-media-grid">
+  <figure class="pt-figure">
+    <img src="{{ '/assets/img/posts/d3pt_albedo.png' | relative_url }}" width="1024" height="770" loading="lazy" alt="Unlit albedo textures in the Doom 3 diagnostic view">
+    <figcaption><strong>Albedo, mode 4.</strong> Check texture placement and base colors without confusing them with illumination.</figcaption>
+  </figure>
+  <figure class="pt-figure">
+    <img src="{{ '/assets/img/posts/d3pt_normal.png' | relative_url }}" width="1024" height="770" loading="lazy" alt="Color-coded normal-map diagnostic for the same Doom 3 viewpoint">
+    <figcaption><strong>Normals, mode 5.</strong> Look for abrupt orientation changes on pipes and trim that should shade continuously.</figcaption>
+  </figure>
+  <figure class="pt-figure">
+    <img src="{{ '/assets/img/posts/d3pt_specular.png' | relative_url }}" width="1024" height="770" loading="lazy" alt="Specular-map diagnostic showing the intensity pattern across Doom 3 surfaces">
+    <figcaption><strong>Specular input, mode 6.</strong> This is a material input, not a rendered reflection or a roughness ground truth.</figcaption>
+  </figure>
+</div>
+
+### A Decal Is Not Another Opaque Wall
+
+The GL renderer handles overlapping layers through draw order and blending. A tracer encounters intersections along a ray instead. Each hit needs a behavioral classification:
+
+```text
+cutout hole       -> continue
+additive layer    -> add radiance, continue
+modulate layer    -> multiply throughput, continue
+translucent layer -> composite/attenuate, continue
+opaque surface   -> shade and spend a bounce
+```
+
+Transparent passes have their own iteration limit so a stack of overlays cannot loop forever, but they do not all consume opaque-bounce depth. Opaque `noShadows` decals need special treatment too: light the overlay and continue to the underlying surface instead of turning a blood splatter into a wall.
+
+[Fully path-traced Enpro cinematic — material/decal issue](https://www.youtube.com/watch?v=HWzbplsBm0A)
+
+**Development recording:** an Enpro cinematic rendered entirely by the path tracer, with a material/decal issue still present.
+
+## Lighting the Surfaces
+
+Once geometry and material inputs are believable, the target is the rendering equation:
+
+$$
+L_o(\mathbf{x},\omega_o)=L_e(\mathbf{x},\omega_o)+
+\int_{\Omega^+}
+f_r(\mathbf{x},\omega_i,\omega_o)\,
+L_i(\mathbf{x},\omega_i)\,
+(\mathbf{n}\cdot\omega_i)\,d\omega_i.
+$$
+
+$L_e$ is emission, $L_i$ is arriving radiance, and $f_r$ is the BRDF. The cosine measures projected area. In the implementation, direct-light evaluation already includes that cosine; multiplying it again at the BRDF call site would darken the result incorrectly.
+
+### The BRDF and the Compatibility Knob
+
+Branch 5's [opaque shading model](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/cu_renderer_material.cuh#L120) combines Lambertian diffuse with Cook–Torrance specular:
+
+$$
+f_r=(1-F)(1-m)\frac{\mathbf{c}}{\pi}
++s\,\mathbf{c}_{\mathrm{spec}}\,
+\frac{D_{\mathrm{GGX}}\,G\,F}
+{4(\mathbf{n}\cdot\omega_i)(\mathbf{n}\cdot\omega_o)}.
+$$
+
+Here $\mathbf{c}$ is albedo, $m$ is metallic weight, $\mathbf{c}_{\mathrm{spec}}$ is the specular-map tint, and $s$ is `r_cuSpecularBoost`. The denominator is guarded in code near grazing angles.
+
+For perceptual roughness $r$, the implementation uses $\alpha=r^2$:
+
+$$
+D_{\mathrm{GGX}}(\mathbf{h})=
+\frac{\alpha^2}
+{\pi\left[(\mathbf{n}\cdot\mathbf{h})^2(\alpha^2-1)+1\right]^2}.
+$$
+
+$\mathbf{h}$ is the normalized half-vector between the light and view directions. Smith's geometry term approximates microfacet masking and shadowing, and Schlick's Fresnel approximation raises reflectance toward grazing angles. Roughness changes the highlight's shape; it is not simply a brightness control.
+
+The compatibility knob matters because Doom 3's original interaction shaders double their specular contribution. A default boost of 2 preserves some of that authored visual weight. It does **not** make a GGX BRDF mathematically equivalent to the original shader, and the boosted result should not be described as strictly energy-conserving.
+
+### Sampling Placed Lights
+
+Point-light falloff approximates the game's finite light volumes, rather than applying inverse-square attenuation to values authored for a different model:
+
+$$
+A(d)=
+\begin{cases}
+\left[1-(d/R)^2\right]^2, & 0\leq d<R,\\
+0, & d\geq R.
+\end{cases}
+$$
+
+$R$ is the light's effective falloff radius. The explicit cutoff matters: extending the polynomial beyond $R$ would make distant light grow again.
+
+Projected lights carry texture-frustum planes. Dot products against these planes give projection and falloff coordinates; the light texture determines the pattern inside the volume. A featureless bright cone can therefore indicate a projection-coordinate bug, not insufficient samples.
+
+For $M$ uniformly selected lights from a list of $N$, the direct-light sum is estimated as:
+
+$$
+\widehat{L}_{\mathrm{direct}}=\frac{N}{M}\sum_{j=1}^{M} C_{\ell_j}.
+$$
+
+$C_{\ell_j}$ includes the sampled light's BRDF, cosine, attenuation, and visibility contribution. The $N/M$ factor compensates for uniform light selection; it does not remove bias from clamps or other approximations elsewhere.
+
+Shadow rays must evaluate cutouts and transmissive layers too. Otherwise a chain-link fence becomes a solid shadow caster. Jittering light positions produces soft-shadow estimates, with the scale exposed through `r_cuSoftShadowScale`.
+
+### Bounce Light Without Washing Out the Corridors
+
+The early lighting experiments added a synthetic ambient sky and boosted ambient illumination. Both lift the dark areas across an interior; their contributions need to be separated from light arriving through surface bounces.
+
+The source makes the distinction concrete. Branch 3's [simple textured shader](https://github.com/d3ptmark/d3ptmark/blob/a31e84e6dde66e3307670177006e8a42eb6c717a/neo/renderer_cuda/cu_renderer_main.cu#L339) has a constant ambient term of `0.5`. Branch 4's [path kernel](https://github.com/d3ptmark/d3ptmark/blob/59d166784be523815d0275916d01ad4b2da42ebf/neo/renderer_cuda/cu_kernel_pathtracing.cuh#L76) adds a synthetic sky on ray misses, including bounce misses. That lets the artificial environment contribute to interior lighting, especially when geometry is missing from the submitted scene.
+
+By branch 5, [`r_cuSkyIntensity` defaults to `0.0`](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/cu_renderer.cpp#L47). The remaining optional sky is restricted to primary-ray misses, and the [path kernel explicitly has no ambient fill](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/cu_kernel_pathtracing.cuh#L675). This brings the lighting back toward the game's placed sources, with emissive and bounced contributions rather than a blanket environment term. Ambient-only material stages, such as self-lit overlays, are a different concern from global ambient illumination.
+
+The kernel has an iterative path loop and a separate primary-hit indirect-light helper. That helper samples one cosine-weighted direction, passes through a limited number of transparent surfaces, and evaluates direct lighting at the next opaque hit. **The helper's one-bounce estimate is not a statement that every path in the renderer is limited to one bounce.**
+
+```text
+camera -> floor -------------------------------> eye-path hit
+            |
+            +---- sampled direction -> wall ----> one indirect hit
+                                         |
+                                         +----> placed light
+                                                (shadow test)
+```
+
+For cosine-weighted sampling, $p(\omega_i)=(\mathbf{n}\cdot\omega_i)/\pi$. The usual path-throughput update is:
+
+$$
+\boldsymbol{\beta}_{k+1}
+=\boldsymbol{\beta}_k\,
+\frac{f_r\,(\mathbf{n}\cdot\omega_i)}{p(\omega_i)}
+=\boldsymbol{\beta}_k\,\pi f_r.
+$$
+
+This updates the path's weight, not its radiance; arriving light is accumulated separately. For a purely Lambertian BRDF, the update reduces to multiplication by albedo. Cosine sampling is less suitable for sharp glossy lobes, which need many samples to resolve.
+
+The aim is to add bounce light while retaining the contrast of the authored lighting. More ambient energy is not automatically more faithful to Doom 3.
+
+<div class="pt-media-grid">
+  <figure class="pt-figure">
+    <img src="{{ '/assets/img/posts/d3pt_raytraced.png' | relative_url }}" width="1024" height="770" loading="lazy" alt="Doom 3 diagnostic view using Whitted-style direct lighting and reflections">
+    <figcaption><strong>Whitted-style mode 7.</strong> Direct lighting, Blinn–Phong specular, and mirror reflections provide a useful intermediate check.</figcaption>
+  </figure>
+  <figure class="pt-figure">
+    <img src="{{ '/assets/img/posts/d3pt_pathtraced.png' | relative_url }}" width="1024" height="770" loading="lazy" alt="The same Doom 3 viewpoint rendered in the PBR path-tracing mode">
+    <figcaption><strong>PBR mode 0.</strong> Compare the shaded recesses and metal surfaces. These modes change both shading and light transport, so their difference does not isolate indirect illumination alone.</figcaption>
+  </figure>
+</div>
+
+## Light Through the Air
+
+I wanted to see a flashlight beam scattering through a dark corridor. That requires more than lighting the wall where the beam ends.
+
+For sampled lights with volumetrics enabled, the [kernel marches along primary and first-secondary ray segments](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/cu_kernel_pathtracing.cuh#L658), at path depths 0 and 1. At each step it evaluates a light, casts a shadow ray, and adds in-scattered radiance. Beer–Lambert transmittance reduces the light that survives a distance $s$ through a homogeneous medium:
+
+$$
+T(s)=e^{-\sigma_t s}.
+$$
+
+$\sigma_t$ is the extinction coefficient. A Henyey–Greenstein phase function controls scattering direction; projected light textures also tint the sampled light. More marching steps and shadow queries make this an expensive addition, separate from the number of surface bounces.
+
+<figure class="pt-figure">
+  <img src="{{ '/assets/img/posts/d3pt_volumetric.png' | relative_url }}" width="1024" height="768" loading="lazy" alt="Light shafts crossing a dark metal corridor through a noisy participating medium">
+  <figcaption><strong>Look between the surfaces.</strong> The shafts are visible in the air before they reach the wall panels. Sampling noise remains; the haze is a volume contribution, not simply brighter albedo or a glow painted onto the final image.</figcaption>
+</figure>
+
+## Turning Noisy Samples into an Image
+
+There is no denoiser in this CUDA snapshot. Each launch generates jittered primary rays in 16 × 16 thread blocks. Per-pixel estimates accumulate in an HDR buffer, then tone mapping and gamma correction produce the displayed image.
+
+For a fixed view and unchanged scene, the running mean after $n$ equal-weight sample estimates is:
+
+$$
+\overline{L}_n=\frac{1}{n}\sum_{i=1}^{n}L_i
+=\overline{L}_{n-1}+\frac{L_n-\overline{L}_{n-1}}{n}.
+$$
+
+Under independent sampling with finite variance, standard error decreases approximately as $1/\sqrt{n}$. Four times the samples therefore buys roughly half the sampling noise. Clamping can still introduce bias.
+
+<figure class="pt-figure">
+  <img src="{{ '/assets/img/posts/d3pt_early-noisy-sample.png' | relative_url }}" width="1021" height="768" loading="lazy" alt="An early Doom 3 path-traced interior with bright panels, a blue-white pool of floor light, and heavy sampling noise">
+  <figcaption><strong>An early noisy sample.</strong> Follow the pool of light on the floor, then the darker surrounding surfaces where noise dominates.</figcaption>
+</figure>
+
+Camera movement resets the accumulation because a pixel now sees a different ray. Changing geometry, materials, or lighting can also invalidate history; averaging animated content without tracking those changes can smear it. This simple mean is not a temporal-reprojection system.
+
+<figure class="video-embed">
+  <video controls playsinline preload="none" width="960" height="722" poster="{{ '/assets/img/posts/d3pt_accumulation-poster.jpg' | relative_url }}" aria-label="Early progressive accumulation test" aria-describedby="d3pt-accumulation-caption">
+    <source src="{{ '/assets/video/posts/d3pt/d3-cu-progressive-accumulation.mp4' | relative_url }}" type="video/mp4">
+    <a href="{{ '/assets/video/posts/d3pt/d3-cu-progressive-accumulation.mp4' | relative_url }}">Watch the progressive accumulation test (MP4).</a>
+  </video>
+  <figcaption id="d3pt-accumulation-caption"><strong>Accumulation in motion.</strong> Compare quieter moments with camera movement and changing scene content. Silent recording, about 33 seconds.</figcaption>
+</figure>
+
+[Built-in GL-to-PT switching — progressive rendering on selected sequence frames](https://www.youtube.com/watch?v=w7ajJqKXxfA)
+
+**What to watch:** the built-in mode swaps the GL renderer for progressive path tracing on selected frames of a rendering sequence. The [`r_cuSequence` state machine](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/tr_render_cu_stats.cpp#L259) advances to the requested range in GL, freezes game time, and accumulates a PT image before saving it and advancing again:
+
+```text
+GL: advance to requested start
+               |
+               v
+       freeze game time <------------------+
+               |                           |
+       PT: reset + accumulate              |
+               |                           |
+          save image                       |
+               |                           |
+       advance game time one tick ---------+
+                        (until end of range)
+```
+
+Holding those views for accumulation is different from computing every displayed frame at the sequence's playback rate. The sequence code counts accumulated renders toward its target; samples per pixel per render remain a separate setting.
+
+## Limits of This First Version
+
+This playable rendering experiment leaves several integration and sampling problems unresolved:
+
+- **Scene coverage:** the submitted-view feed can omit geometry needed by secondary rays.
+- **Construction and presentation:** rebuilding static geometry and reading pixels back through the CPU both add avoidable work.
+- **Sampling:** cosine-weighted directions are inefficient for sharp specular lobes; there is no multiple importance sampling or denoiser here.
+- **Bias and compatibility:** specular boosts, falloff approximations, finite transparency walks, throughput thresholds, and firefly clamps trade physical fidelity for stability or the intended look. Russian-roulette compensation does not make those other approximations unbiased.
+- **Capacity policies:** geometry, texture, and light counts have compile-time limits, including 1M triangles, 2K textures, and 512 lights. The branch 5 [BVH output and scratch buffers grow when needed](https://github.com/d3ptmark/d3ptmark/blob/72c773945127290c851ecf3ee35af65b2a8411f1/neo/renderer_cuda/cu_renderer_bvh.cpp#L35); not every scene buffer is allocated once at a fixed size.
+- **Material coverage:** flattened stages and pointer-keyed caching do not reproduce every animated, blended, or per-draw material behavior.
+
+The build is gated by `-DCUDA_PATHTRACER=ON`, and `r_cuDraw 1` selects the CUDA path at runtime. Console controls expose sampling, bounce depth, shadows, fog, and tone mapping. With CUDA disabled at build time, the stock GL renderer remains available.
+
+I can walk through the game with this renderer. A useful timing table still needs a named GPU, scene or demo frame, internal resolution, sample budget, and enabled effects, with BVH construction, tracing, and readback reported separately.
+
+The next architectural steps were a shared scene/backend interface and an OpenCL port. Those are covered in [the follow-up]({% post_url 2026-11-28-Refactoring-Path-tracer-for-Doom3 %}); two-level acceleration, interop, and better sampling address different costs and need their own measurements.
+
+The main lesson was not that path tracing replaces the old renderer's assumptions automatically. It was that those assumptions live in the scene feed, material stages, and light values as much as in the shader. Debug those inputs first. A plausible image can still be the wrong image.
 
 ## References
 
-- **Project source:** [aknavj/dhewm3-cupt](https://github.com/aknavj/dhewm3-cupt) — the full CUDA path tracing fork of dhewm3
+- **Implementation snapshot:** [d3ptmark/d3ptmark, `72c7739`](https://github.com/d3ptmark/d3ptmark/tree/72c773945127290c851ecf3ee35af65b2a8411f1), the `cu-pathtracer-5` branch tip used for the detailed explanations
+- **Development stages:** the six linked branches in [Six Development Snapshots](#six-development-snapshots)
 - Christoph Schied, [Q2VKPT — Quake 2 Vulkan Path Tracer](https://github.com/cschied/q2vkpt), 2019
-- Tero Karras, [Maximizing Parallelism in the Construction of BVHs, Octrees, and k-d Trees](https://research.nvidia.com/publication/2012-06_maximizing-parallelism-construction-bvhs-octrees-and-k-d-trees), NVIDIA Research, HPG 2012
+- Tero Karras, [Maximizing Parallelism in the Construction of BVHs, Octrees, and k-d Trees](https://research.nvidia.com/publication/2012-06_maximizing-parallelism-construction-bvhs-octrees-and-k-d-trees), HPG 2012
 - [dhewm3 — Doom 3 GPL Source Port](https://dhewm3.org/)
 - id Software, [Doom 3 GPL Source Code](https://github.com/id-Software/DOOM-3), 2011
-- Matt Pharr, Wenzel Jakob, Greg Humphreys, *Physically Based Rendering: From Theory to Implementation*, 4th Edition
-- Brian Karis, [Real Shading in Unreal Engine 4](https://blog.selfshadow.com/publications/s2013-shading-course/karis/s2013_pbs_epic_notes_v2.pdf), SIGGRAPH 2013
-- James T. Kajiya, [The Rendering Equation](https://dl.acm.org/doi/10.1145/15886.15902), SIGGRAPH 1986
-- Turner Whitted, [An Improved Illumination Model for Shaded Display](https://dl.acm.org/doi/10.1145/358876.358882), Communications of the ACM, 1980
+- Matt Pharr, Wenzel Jakob, Greg Humphreys, [Physically Based Rendering: From Theory to Implementation](https://pbr-book.org/4ed/), 4th Edition
+- Brian Karis, [Real Shading in Unreal Engine 4](https://blog.selfshadow.com/publications/s2013-shading-course/karis/s2013_pbs_epic_notes_v2.pdf), 2013
+- James T. Kajiya, *The Rendering Equation*, SIGGRAPH 1986
+- Turner Whitted, *An Improved Illumination Model for Shaded Display*, Communications of the ACM, 1980

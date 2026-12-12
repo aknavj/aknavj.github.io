@@ -25,3 +25,14 @@ bundle exec jekyll serve --unpublished --host localhost --port 4000
 
 Open http://localhost:4000/ using HTTP. Changes rebuild automatically;
 `--unpublished` includes draft articles.
+
+## BVH article demo
+
+The CUDA path-tracing article includes a standalone 2D BVH traversal demo with
+example rays, step-through intersection tests, and an exhaustive-search comparison.
+Its trace distinguishes box misses from pruning beyond the closest hit.
+Run its intersection, pruning, and step-replay checks with Node's built-in test runner:
+
+```sh
+node --test _scripts/test_bvh_demo.mjs
+```

@@ -1,0 +1,50 @@
+<figure class="pt-bvh-demo" id="pt-bvh-demo">
+  <figcaption id="pt-bvh-title"><strong>Try it: skip triangles with a BVH.</strong> Move a horizontal ray through two groups of triangles, then step through the intersection tests to see why each group is visited or skipped.</figcaption>
+  <div class="pt-bvh-controls" hidden>
+    <div class="pt-bvh-presets" role="group" aria-label="Example rays">
+      <button type="button" data-ray-height="150" aria-pressed="true">Near hit</button>
+      <button type="button" data-ray-height="250" aria-pressed="false">Far hit</button>
+      <button type="button" data-ray-height="50" aria-pressed="false">Miss the scene</button>
+    </div>
+    <label for="pt-ray-height">Ray height: <output id="pt-ray-height-value" for="pt-ray-height">150</output>
+      <input id="pt-ray-height" type="range" min="50" max="320" step="1" value="150" aria-describedby="pt-bvh-help">
+    </label>
+    <label><input id="pt-use-bvh" type="checkbox" checked> Use BVH pruning</label>
+    <div class="pt-bvh-playback" role="group" aria-label="Traversal steps">
+      <button type="button" id="pt-bvh-step">Step through tests</button>
+      <button type="button" id="pt-bvh-finish" disabled>Show result</button>
+    </div>
+  </div>
+  <svg viewBox="0 0 680 350" role="img" aria-labelledby="pt-bvh-title pt-bvh-description">
+    <desc id="pt-bvh-description">A horizontal ray travels from left to right. A root bounding box contains a left leaf with triangles A and B, and a right leaf with triangles C and D. A miss skips a leaf; an early triangle hit can also reject a farther leaf.</desc>
+    <g class="pt-bvh-boxes">
+      <rect data-node="root" data-state="accepted" x="100" y="80" width="490" height="210"></rect>
+      <rect data-node="left" data-state="accepted" x="100" y="80" width="160" height="140"></rect>
+      <rect data-node="right" data-state="rejected" x="390" y="120" width="200" height="170"></rect>
+    </g>
+    <g class="pt-bvh-triangles">
+      <polygon data-triangle="A" data-state="hit" points="100,80 200,80 130,180"></polygon>
+      <polygon data-triangle="B" data-state="tested" points="180,130 260,190 210,220"></polygon>
+      <polygon data-triangle="C" points="390,130 500,120 460,240"></polygon>
+      <polygon data-triangle="D" points="490,220 590,210 550,290"></polygon>
+    </g>
+    <g class="pt-bvh-labels">
+      <text x="325" y="68">root box</text>
+      <text x="170" y="250">left leaf: A, B</text>
+      <text x="480" y="322">right leaf: C, D</text>
+      <text x="140" y="110">A</text>
+      <text x="215" y="187">B</text>
+      <text x="455" y="165">C</text>
+      <text x="545" y="245">D</text>
+    </g>
+    <line class="pt-bvh-beyond" x1="121" y1="150" x2="650" y2="150"></line>
+    <line class="pt-bvh-ray" x1="24" y1="150" x2="121" y2="150"></line>
+    <circle class="pt-bvh-hit" cx="121" cy="150" r="5"></circle>
+  </svg>
+  <p class="pt-bvh-status" role="status">Static example: triangle A is the closest hit. With JavaScript enabled, move the ray or disable pruning to compare intersection counts.</p>
+  <p class="pt-bvh-comparison" hidden></p>
+  <ol class="pt-bvh-steps" aria-label="Intersection test order" hidden></ol>
+  <p id="pt-bvh-help">Choose an example or move the ray, then select <strong>Step through tests</strong> to restart the query before its first test. Each <strong>Next test</strong> reveals one operation; <strong>Show result</strong> completes the query. A thick outline marks the current test. Solid bright boxes were accepted; dashed boxes were rejected. Bright triangles were tested, the dot marks the closest hit so far, and dim triangles were skipped. Fewer triangle tests does not necessarily mean less total work for this tiny scene.</p>
+  <p><small>This is a 2D traversal schematic with two triangles per leaf, not CUDA execution, a Morton-code builder, or a performance benchmark. Ray height uses diagram coordinates, increasing downward.</small></p>
+</figure>
+<script type="module" src="{{ '/assets/js/d3pt-bvh-demo.mjs' | relative_url }}"></script>
