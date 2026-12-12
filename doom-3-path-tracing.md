@@ -51,5 +51,5 @@ The demo-capture experiments also led to [d3ptmark](https://d3ptmark.github.io/)
 ## Code and demos
 
 - [Renderer source code and build instructions](https://github.com/aknavj/dhewm3-cupt)
-- [Watch the CUDA renderer](https://www.youtube.com/watch?v=HWzbplsBm0A)
+- [Watch the path-tracer renderer](https://www.youtube.com/watch?v=XF_veOHkVfI)
 - [Browse more realtime rendering]({{ '/realtime-art/' | relative_url }})
